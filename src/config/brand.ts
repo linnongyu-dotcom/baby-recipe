@@ -66,12 +66,14 @@ export const BRAND_ASSETS = {
 // SEO 默认信息
 // ============================================================
 
+const SITE_TITLE = `${BRAND.name} - 宝宝一周食谱与辅食灵感`;
+const SITE_DESCRIPTION = '按年龄查看宝宝今日和一周食谱示例，试着换菜、看食材和做法。需要时可按宝宝月龄生成个性化食谱。';
+
 export const SEO = {
   /** 默认 Title */
-  title: '饭小宝 - 宝宝营养食谱管家',
+  title: SITE_TITLE,
   /** 默认 Description */
-  description:
-    '饭小宝，科学搭配每一餐，让喂养更简单。根据宝宝年龄、过敏信息智能生成一周食谱。',
+  description: SITE_DESCRIPTION,
   /** 默认 Keywords */
   keywords: [
     '宝宝食谱',
@@ -85,9 +87,8 @@ export const SEO = {
   ].join(', '),
   /** Open Graph */
   og: {
-    title: '饭小宝 - 宝宝营养食谱管家',
-    description:
-      '饭小宝，科学搭配每一餐，让喂养更简单。根据宝宝年龄、过敏信息智能生成一周食谱。',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     image: '/饭小宝头像.png',
     type: 'website',
     locale: 'zh_CN',
@@ -96,8 +97,8 @@ export const SEO = {
   /** Twitter Card */
   twitter: {
     card: 'summary',
-    title: '饭小宝 - 宝宝营养食谱管家',
-    description: '科学搭配每一餐，让喂养更简单。',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     image: '/饭小宝头像.png',
   },
 } as const;

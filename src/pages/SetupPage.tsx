@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { AlertTriangle, Heart, ThumbsDown, Plus, X, User, Calendar } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '@/store/useStore';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -10,6 +10,7 @@ import { BabyProfileCard } from '@/components/baby/BabyProfileCard';
 import { COMMON_ALLERGIES, COMMON_FOODS, GROWTH_STAGE_INFO } from '@/types';
 import { calcAge } from '@/utils/babyProfile';
 import { setPageTitle } from '@/config/brand';
+import { track } from '@/services/analytics';
 
 interface FoodSelectorProps {
   title: string;
@@ -154,6 +155,7 @@ function FoodSelector({
 
 export function SetupPage() {
   const navigate = useNavigate();
+  const { state: navigationState } = useLocation();
   const {
     settings,
     babies,
@@ -215,7 +217,8 @@ export function SetupPage() {
 
   const handleCreateBaby = () => {
     if (!birthDate) return;
-    const id = addBaby(birthDate, nickname || undefined);
+    addBaby(birthDate, nickname || undefined);
+    track('baby_profile_created', { entry: navigationState?.entry === 'sample' ? 'sample' : 'setup' });
     setBirthDate('');
     setNickname('');
     // 创建后直接进入食谱
@@ -248,8 +251,11 @@ export function SetupPage() {
                 创建宝宝成长档案
               </h1>
               <p className="text-gray-600">
-                为了给宝宝推荐适合年龄的内容，请填写宝宝出生日期
+                填写出生日期后，就能按宝宝的实际月龄生成食谱。
               </p>
+              <Link to="/" className="mt-3 inline-block text-sm font-medium text-purple-700 underline underline-offset-2">
+                先看看示例食谱
+              </Link>
             </>
           ) : (
             <>
@@ -281,6 +287,7 @@ export function SetupPage() {
                 </div>
                 <input
                   type="date"
+                  aria-label="宝宝出生日期"
                   value={birthDate}
                   onChange={(e) => setBirthDate(e.target.value)}
                   max={today}

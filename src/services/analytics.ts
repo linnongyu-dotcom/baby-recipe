@@ -1,6 +1,14 @@
 import posthog from 'posthog-js';
 
-type AnalyticsEvent = 'app_open';
+type AnalyticsEvent =
+  | 'app_open'
+  | 'sample_menu_viewed'
+  | 'sample_age_changed'
+  | 'sample_week_viewed'
+  | 'sample_recipe_viewed'
+  | 'sample_dish_replaced'
+  | 'sample_profile_cta_clicked'
+  | 'baby_profile_created';
 type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>;
 
 let analyticsEnabled = false;

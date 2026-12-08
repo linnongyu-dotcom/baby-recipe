@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Settings, Download, ChevronDown, Loader2, Share2, User, BookOpen, MoreHorizontal } from 'lucide-react';
 import { useStore } from '@/store/useStore';
@@ -12,7 +12,7 @@ import { ComplementaryFeedingPlan } from '@/components/recipe/ComplementaryFeedi
 import { FoodTracker } from '@/components/recipe/FoodTracker';
 import { BabySelector } from '@/components/baby/BabySelector';
 import { MilkKnowledge } from '@/components/baby/MilkKnowledge';
-import { DAYS_OF_WEEK, DAY_LABELS, DayOfWeek, AGE_GROUP_LABELS, AgeGroup, WeeklyPlan, FoodRecord } from '@/types';
+import { DAYS_OF_WEEK, DAY_LABELS, DayOfWeek, AGE_GROUP_LABELS, AgeGroup, FoodRecord } from '@/types';
 import { calcAge, getMealLabels, getMealIcons } from '@/utils/babyProfile';
 import { downloadRecipePDF } from '@/utils/pdfGenerator';
 import { encodeShareData, decodeShareData } from '@/utils/shareUtils';
@@ -20,6 +20,7 @@ import { analyzeDayNutrition, analyzeWeekNutrition, generateSnacks, getMilkTip }
 import { BRAND, BRAND_ASSETS, setPageTitle } from '@/config/brand';
 import { weeklyPlanNeedsLunchRepair } from '@/utils/recipeGenerator';
 import { getSafetyNoticeKey, hasReadSafetyNotice, markSafetyNoticeRead } from '@/utils/safetyNotice';
+import { SampleRecipePage } from './SampleRecipePage';
 
 interface NutritionGuide {
   title: string;
@@ -237,14 +238,21 @@ const FOOD_SUGGESTIONS_9M = [
 ];
 
 export function RecipePage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const hasBabies = useStore((state) => state.babies.length > 0);
+  const shareParam = searchParams.get('share');
+  const sharedData = useMemo(() => shareParam ? decodeShareData(shareParam) : null, [shareParam]);
+
+  if (!hasBabies && !sharedData) return <SampleRecipePage />;
+  return <PersonalRecipePage sharedData={sharedData} />;
+}
+
+function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof decodeShareData> }) {
+  const navigate = useNavigate();
   const store = useStore();
   const { weeklyPlan, settings, babyName, babies, currentBabyId, regenerateMeal, regenerateDish, removeDish, swapMeals, setCustomMeal, addDish,
     foodRecords, feedingMonth, addFoodRecord, setFeedingMonth, generatePlan } = store;
 
-  const shareParam = searchParams.get('share');
-  const [sharedData, setSharedData] = useState<{ weeklyPlan: WeeklyPlan; ageLabel: string; ageGroup?: AgeGroup } | null>(null);
   const [showNutritionGuide, setShowNutritionGuide] = useState(false);
   const [, setDownloading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -258,9 +266,11 @@ export function RecipePage() {
   // 从宝宝档案计算年龄
   const currentBaby = babies.find(b => b.id === currentBabyId);
   const babyAgeInfo = currentBaby ? calcAge(currentBaby.birthDate) : null;
-  const effectiveAgeGroup = babyAgeInfo?.ageGroup ?? settings.babyAge;
-  const isInfantFeeding = babyAgeInfo?.growthStage === 'infant_feeding'; // 0-5月
-  const isUnderOneYear = babyAgeInfo?.isUnderOneYear ?? true;
+  const effectiveAgeGroup = sharedData ? sharedData.ageGroup ?? null : babyAgeInfo?.ageGroup ?? settings.babyAge;
+  const isInfantFeeding = !sharedData && babyAgeInfo?.growthStage === 'infant_feeding'; // 0-5月
+  const isUnderOneYear = sharedData
+    ? effectiveAgeGroup === '6-8m' || effectiveAgeGroup === '9-11m'
+    : babyAgeInfo?.isUnderOneYear ?? true;
   const mealLabels = getMealLabels(isUnderOneYear);
   const mealIcons = getMealIcons(isUnderOneYear);
   const safetyNoticeKey = currentBaby && babyAgeInfo
@@ -278,7 +288,7 @@ export function RecipePage() {
   const isTwoMeal = is6to8m || is9to11m;
 
   // 宝宝精确月龄（9/10/11）
-  const babyMonth = babyAgeInfo?.totalMonths;
+  const babyMonth = sharedData ? undefined : babyAgeInfo?.totalMonths;
   const is9m = is9to11m && babyMonth === 9;
   const is10m = is9to11m && babyMonth === 10;
   const is11m = is9to11m && babyMonth === 11;
@@ -297,25 +307,13 @@ export function RecipePage() {
 
   // 6-8月龄自动匹配当前月份
   useEffect(() => {
-    if (is6to8m && babyAgeInfo) {
+    if (!sharedData && is6to8m && babyAgeInfo) {
       const m = babyAgeInfo.totalMonths;
       if (m >= 6 && m <= 8) {
         setFeedingMonth(m as 6 | 7 | 8);
       }
     }
-  }, [is6to8m, babyAgeInfo?.totalMonths]);
-
-  useEffect(() => {
-    if (shareParam) {
-      const decoded = decodeShareData(shareParam);
-      if (decoded) {
-        setSharedData(decoded);
-        if (decoded.ageGroup) {
-          store.setBabyAge(decoded.ageGroup);
-        }
-      }
-    }
-  }, [shareParam]);
+  }, [sharedData, is6to8m, babyAgeInfo?.totalMonths]);
 
   const isShareMode = !!sharedData;
 
@@ -400,22 +398,15 @@ export function RecipePage() {
     }
   }, [babies.length, effectiveAgeGroup, generatePlan, isInfantFeeding, isShareMode, settings.babyAge, weeklyPlan]);
 
-  // 无宝宝时跳转到创建页
-  if (!weeklyPlan && !isShareMode && !isInfantFeeding) {
-    if (babies.length === 0) {
-      return <Navigate to="/setup" replace />;
-    }
-    // 正在自动生成中，显示加载状态
-    if (effectiveAgeGroup) {
-      return (
-        <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 flex items-center justify-center">
-          <div className="text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-purple-500 mx-auto" />
-            <p className="text-gray-500 mt-4">正在生成食谱...</p>
-          </div>
+  if (!weeklyPlan && !isShareMode && !isInfantFeeding && effectiveAgeGroup) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 flex items-center justify-center">
+        <div className="text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-purple-500 mx-auto" />
+          <p className="text-gray-500 mt-4">正在生成食谱...</p>
         </div>
-      );
-    }
+      </div>
+    );
   }
 
   const handleShare = async () => {
@@ -525,7 +516,7 @@ export function RecipePage() {
             </h1>
             {isShareMode ? (
               <p className="text-gray-600 mt-1 text-xs sm:text-sm">
-                {displayAgeLabel} · 共 7 天 × 3 餐 = 21 餐
+                {displayAgeLabel}
               </p>
             ) : isInfantFeeding ? (
               <p className="text-gray-600 mt-1 text-xs sm:text-sm">🍼 当前阶段：婴儿喂养期 · 专注奶量</p>
@@ -678,7 +669,7 @@ export function RecipePage() {
         )}
 
         {/* 6-8 月龄：辅食添加参考计划 */}
-        {is6to8m && !isInfantFeeding && (
+        {!isShareMode && is6to8m && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -693,7 +684,7 @@ export function RecipePage() {
         )}
 
         {/* 宝宝添加记录（6-8 月龄） */}
-         {is6to8m && !isInfantFeeding && (
+         {!isShareMode && is6to8m && !isInfantFeeding && (
            <FoodTracker
              babyMonth={feedingMonth}
              foodRecords={foodRecords}
@@ -702,7 +693,7 @@ export function RecipePage() {
          )}
 
         {/* 今日推荐（非 6-8m 且非婴儿喂养期） */}
-        {displayPlan && !is6to8m && !isInfantFeeding && (
+        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -960,7 +951,7 @@ export function RecipePage() {
         )}
 
         {/* 本周推荐 */}
-        {displayPlan && !is6to8m && !isInfantFeeding && (
+        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

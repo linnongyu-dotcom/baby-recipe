@@ -2,16 +2,15 @@ import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { SetupPage } from '@/pages/SetupPage';
 import { RecipePage } from '@/pages/RecipePage';
+import { SampleRecipePage } from '@/pages/SampleRecipePage';
 import { BabyProfilePage } from '@/pages/BabyProfilePage';
 import { useStore } from '@/store/useStore';
-import { setPageTitle } from '@/config/brand';
 import { MyRecipesPage, NewUserRecipePage, UserRecipeDetailPage, UserRecipeFormPage } from '@/pages/MyRecipesPage';
 import { initializeSync } from '@/services/syncCoordinator';
 import { DataConflictDialog } from '@/components/auth/DataConflictDialog';
 
 export default function App() {
   useEffect(() => {
-    setPageTitle();
     void initializeSync();
   }, []);
 
@@ -34,16 +33,8 @@ export default function App() {
 }
 
 function HomeRoute() {
-  const { isSetupComplete, babies } = useStore();
-
-  // 有宝宝了，直接进入食谱页
-  if (babies.length > 0 && isSetupComplete) {
-    return <Navigate to="/recipe" replace />;
-  }
-  // 有宝宝但还没生成食谱，进入设置页
-  if (babies.length > 0) {
-    return <Navigate to="/setup" replace />;
-  }
-  // 无宝宝，进入创建页
-  return <Navigate to="/setup" replace />;
+  const hasBabies = useStore((state) => state.babies.length > 0);
+  const isSetupComplete = useStore((state) => state.isSetupComplete);
+  if (!hasBabies) return <SampleRecipePage />;
+  return <Navigate to={isSetupComplete ? '/recipe' : '/setup'} replace />;
 }

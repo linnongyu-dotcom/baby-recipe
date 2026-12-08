@@ -5,9 +5,10 @@ import { deriveNutritionTags } from '@/utils/mealValidator';
 
 interface RecipeDetailProps {
   recipe: Recipe;
+  showFavorite?: boolean;
 }
 
-export function RecipeDetail({ recipe }: RecipeDetailProps) {
+export function RecipeDetail({ recipe, showFavorite = true }: RecipeDetailProps) {
   const { favoriteIds, toggleFavorite } = useStore();
   const isFav = favoriteIds.includes(recipe.id);
   const allTags = deriveNutritionTags(recipe);
@@ -23,17 +24,19 @@ export function RecipeDetail({ recipe }: RecipeDetailProps) {
         <span className="px-3 py-1 bg-purple-100 text-purple-600 rounded-full text-sm">
           {recipe.category}
         </span>
-        <button
-          onClick={() => toggleFavorite(recipe.id)}
-          className={`ml-auto p-2 rounded-full transition-colors ${
-            isFav
-              ? 'text-red-400 bg-red-50 hover:bg-red-100'
-              : 'text-gray-300 hover:text-red-300 hover:bg-red-50'
-          }`}
-          title={isFav ? '取消收藏' : '收藏'}
-        >
-          <Heart className="w-5 h-5" fill={isFav ? 'currentColor' : 'none'} />
-        </button>
+        {showFavorite && (
+          <button
+            onClick={() => toggleFavorite(recipe.id)}
+            className={`ml-auto p-2 rounded-full transition-colors ${
+              isFav
+                ? 'text-red-400 bg-red-50 hover:bg-red-100'
+                : 'text-gray-300 hover:text-red-300 hover:bg-red-50'
+            }`}
+            title={isFav ? '取消收藏' : '收藏'}
+          >
+            <Heart className="w-5 h-5" fill={isFav ? 'currentColor' : 'none'} />
+          </button>
+        )}
       </div>
 
       {/* 营养特点 */}

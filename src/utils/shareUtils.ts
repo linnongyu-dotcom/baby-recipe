@@ -124,8 +124,8 @@ function decodeOldPlan(oldP: OldSharePlan['p']): WeeklyPlan {
   const weeklyPlan = {} as WeeklyPlan;
   for (const day of DAYS_OF_WEEK) {
     const dayData = oldP[day];
-    if (!dayData) continue;
     weeklyPlan[day] = { breakfast: { dishes: [] }, lunch: { dishes: [] }, dinner: { dishes: [] } };
+    if (!dayData) continue;
     for (const meal of MEAL_ORDER) {
       const ids = dayData[meal] as string[] | undefined;
       if (!Array.isArray(ids)) continue;
