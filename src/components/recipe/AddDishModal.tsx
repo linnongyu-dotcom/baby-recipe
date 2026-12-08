@@ -12,6 +12,7 @@ interface AddDishModalProps {
   onCancel: () => void;
   usedIds: Set<string>;
   mealType: MealType;
+  sampleSettings?: UserSettings;
 }
 
 type Step = 'category' | 'recommend' | 'custom' | 'mine';
@@ -67,8 +68,12 @@ function userSnapshot(item: UserRecipe): Recipe {
   return { id:`snapshot_${item.id}_${Date.now()}`, name:item.name, ingredients:item.ingredients.map(i=>({name:i.name,amount:i.amount||'适量'})), steps:[...item.steps], ageGroups:[...item.ageRanges], tags:item.nutritionTags.map(t=>types[t]||t), category:item.category?DISH_TYPE_LABELS[item.category]:'我的食谱', dishType:item.category||'staple', nutrition:item.nutritionTags.join('、')||'营养信息待补充', mainIngredients:item.ingredients.map(i=>i.name), mealSuitable:item.mealTypes.filter((m):m is MealType=>m!=='snack') };
 }
 
-export function AddDishModal({ onAdd, onCancel, usedIds, mealType }: AddDishModalProps) {
-  const { settings, customRecipes, addCustomRecipe, favoriteIds, toggleFavorite, foodRecords, userRecipes, markUserRecipeUsed } = useStore();
+const NO_CUSTOM_RECIPES: Recipe[] = [];
+
+export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSettings }: AddDishModalProps) {
+  const { settings: profileSettings, customRecipes: savedCustomRecipes, addCustomRecipe, favoriteIds, toggleFavorite, foodRecords, userRecipes, markUserRecipeUsed } = useStore();
+  const settings = sampleSettings ?? profileSettings;
+  const customRecipes = sampleSettings ? NO_CUSTOM_RECIPES : savedCustomRecipes;
   const [step, setStep] = useState<Step>('category');
   const [selectedType, setSelectedType] = useState<DishType>('meat');
   const [searchText, setSearchText] = useState('');
@@ -80,10 +85,11 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType }: AddDishModa
 
   // 已接受的食材名称
   const acceptedFoodNames = useMemo(() => {
+    if (sampleSettings) return [];
     return foodRecords
       .filter(r => r.status === 'accepted')
       .map(r => r.name);
-  }, [foodRecords]);
+  }, [foodRecords, sampleSettings]);
 
   const availableRecipes = useMemo(
     () => {
@@ -166,8 +172,13 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType }: AddDishModa
       settings.babyAge,
       selectedType
     );
-    addCustomRecipe(recipe);
+    if (!sampleSettings) addCustomRecipe(recipe);
     onAdd(recipe);
+  };
+
+  const handleSelectUserRecipe = (recipe: UserRecipe) => {
+    onAdd(userSnapshot(recipe));
+    if (!sampleSettings) markUserRecipeUsed(recipe.id);
   };
 
   return (
@@ -210,7 +221,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType }: AddDishModa
       {step === 'mine' && <>
         <div className="flex items-center gap-3 mb-4"><button onClick={()=>setStep('category')} className="p-2"><ArrowLeft className="w-4"/></button><b>从我的食谱选择</b></div>
         <div className="relative mb-3"><Search className="absolute left-3 top-3 w-4 text-gray-400"/><input className="field pl-9" placeholder="搜索名称或食材" value={searchText} onChange={e=>setSearchText(e.target.value)}/></div>
-        <div className="space-y-2 max-h-[45vh] overflow-y-auto">{userRecipes.filter(r=>r.status==='complete'&&(!settings.babyAge||r.ageRanges.length===0||r.ageRanges.includes(settings.babyAge))&&(r.mealTypes.length===0||r.mealTypes.includes(mealType))&&(!searchText||`${r.name} ${r.ingredients.map(i=>i.name).join(' ')}`.includes(searchText))).map(r=><button key={r.id} onClick={()=>{onAdd(userSnapshot(r));markUserRecipeUsed(r.id)}} className="w-full text-left rounded-xl border p-3 hover:bg-purple-50"><b>{r.name}</b><p className="text-xs text-gray-500 mt-1">{r.ingredients.slice(0,3).map(i=>i.name).join('、')}</p></button>)}{!userRecipes.length&&<p className="text-center text-gray-400 py-8">还没有我的食谱</p>}</div>
+        <div className="space-y-2 max-h-[45vh] overflow-y-auto">{userRecipes.filter(r=>r.status==='complete'&&(!settings.babyAge||r.ageRanges.length===0||r.ageRanges.includes(settings.babyAge))&&(r.mealTypes.length===0||r.mealTypes.includes(mealType))&&(!searchText||`${r.name} ${r.ingredients.map(i=>i.name).join(' ')}`.includes(searchText))).map(r=><button key={r.id} onClick={() => handleSelectUserRecipe(r)} className="w-full text-left rounded-xl border p-3 hover:bg-purple-50"><b>{r.name}</b><p className="text-xs text-gray-500 mt-1">{r.ingredients.slice(0,3).map(i=>i.name).join('、')}</p></button>)}{!userRecipes.length&&<p className="text-center text-gray-400 py-8">还没有我的食谱</p>}</div>
       </>}
 
       {/* 系统推荐 */}
@@ -405,7 +416,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType }: AddDishModa
 
           <div className="flex gap-3 pt-4 mt-2 border-t border-gray-100">
             <Button onClick={handleCustomSave} variant="primary" className="flex-1">
-              保存
+              {sampleSettings ? '加入示例餐单' : '保存'}
             </Button>
             <Button onClick={onCancel} variant="outline" className="flex-1">
               取消

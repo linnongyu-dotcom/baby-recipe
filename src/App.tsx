@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { SetupPage } from '@/pages/SetupPage';
-import { RecipePage } from '@/pages/RecipePage';
-import { SampleRecipePage } from '@/pages/SampleRecipePage';
+import { RecipePage, SampleRecipePage } from '@/pages/RecipePage';
 import { BabyProfilePage } from '@/pages/BabyProfilePage';
 import { useStore } from '@/store/useStore';
 import { MyRecipesPage, NewUserRecipePage, UserRecipeDetailPage, UserRecipeFormPage } from '@/pages/MyRecipesPage';

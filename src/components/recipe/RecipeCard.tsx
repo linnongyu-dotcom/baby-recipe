@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { RefreshCw, ArrowUpDown, Plus, Eye, X, Lightbulb, Heart } from 'lucide-react';
-import { Recipe, MealType, MealPlan, AgeGroup, NUTRITION_TAG_ICONS, NUTRITION_VALUE_TAGS, COOKING_METHOD_TAGS } from '@/types';
+import { Recipe, MealType, MealPlan, AgeGroup, UserSettings, NUTRITION_TAG_ICONS, NUTRITION_VALUE_TAGS, COOKING_METHOD_TAGS } from '@/types';
 import { Card } from '@/components/common/Card';
 import { Modal } from '@/components/common/Modal';
 import { RecipeDetail } from './RecipeDetail';
@@ -20,6 +20,8 @@ interface RecipeCardProps {
   onSwap?: () => void;
   onAddDish: (recipe: Recipe) => void;
   onInspiration: (recipe: Recipe) => void;
+  onViewRecipe?: () => void;
+  sampleSettings?: UserSettings;
   readOnly?: boolean;
   /** 可选餐次标题，覆盖默认的"早餐/午餐/晚餐" */
   mealTitle?: string;
@@ -36,6 +38,8 @@ export function RecipeCard({
   onSwap,
   onAddDish,
   onInspiration,
+  onViewRecipe,
+  sampleSettings,
   readOnly,
   mealTitle,
   mealEmoji,
@@ -49,13 +53,16 @@ export function RecipeCard({
 
   const mealIcon = mealEmoji || (mealType === 'breakfast' ? '🌅' : mealType === 'lunch' ? '☀️' : '🌙');
   const mealLabel = mealTitle || (mealType === 'breakfast' ? '早餐' : mealType === 'lunch' ? '午餐' : '晚餐');
+  const canFavorite = (recipe: Recipe) => !sampleSettings || !/^(custom-|snapshot_)/.test(recipe.id);
 
   const handleViewDetail = (recipe: Recipe) => {
     setSelectedRecipe(recipe);
     setShowDetail(true);
+    onViewRecipe?.();
   };
 
   const toggleExpand = (id: string) => {
+    if (!expandedIds.has(id)) onViewRecipe?.();
     setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -91,6 +98,9 @@ export function RecipeCard({
 
         {/* 菜品列表 */}
         <div className="space-y-1.5 mb-4">
+          {sampleSettings && mealPlan.dishes.length === 0 && (
+            <p className="py-3 text-sm text-gray-500">这餐还没有菜品，可以添加或重新推荐。</p>
+          )}
           {mealPlan.dishes.map((recipe) => {
                 const isExpanded = expandedIds.has(recipe.id);
                 const globalIndex = mealPlan.dishes.indexOf(recipe);
@@ -123,6 +133,7 @@ export function RecipeCard({
                         }}
                         className="p-1 rounded hover:bg-orange-100 text-orange-500 flex-shrink-0"
                         title="换一道"
+                        aria-label={`更换${recipe.name}`}
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </motion.button>
@@ -135,6 +146,7 @@ export function RecipeCard({
                         }}
                         className="p-1 rounded hover:bg-purple-100 text-purple-500 flex-shrink-0"
                         title="查看详情"
+                        aria-label={`查看${recipe.name}的做法`}
                       >
                         <Eye className="w-4 h-4" />
                       </motion.button>
@@ -147,6 +159,7 @@ export function RecipeCard({
                         }}
                         className="p-1 rounded hover:bg-red-100 text-red-400 flex-shrink-0"
                         title="删除"
+                        aria-label={`删除${recipe.name}`}
                       >
                         <X className="w-3.5 h-3.5" />
                       </motion.button>
@@ -161,11 +174,12 @@ export function RecipeCard({
                           }}
                           className="p-1 rounded hover:bg-purple-100 text-purple-500 flex-shrink-0"
                           title="查看详情"
+                          aria-label={`查看${recipe.name}的做法`}
                         >
                           <Eye className="w-4 h-4" />
                         </motion.button>
                       )}
-                      <motion.button
+                      {canFavorite(recipe) && <motion.button
                         whileHover={{ scale: 1.2 }}
                         whileTap={{ scale: 0.8 }}
                         onClick={(e) => {
@@ -178,9 +192,10 @@ export function RecipeCard({
                             : 'text-gray-300 hover:text-red-300 hover:bg-red-50'
                         }`}
                         title={favoriteIds.includes(recipe.id) ? '取消收藏' : '收藏'}
+                        aria-label={`${favoriteIds.includes(recipe.id) ? '取消收藏' : '收藏'}${recipe.name}`}
                       >
                         <Heart className="w-3.5 h-3.5" fill={favoriteIds.includes(recipe.id) ? 'currentColor' : 'none'} />
-                      </motion.button>
+                      </motion.button>}
                     </motion.div>
 
                     {/* 展开的做法 */}
@@ -315,7 +330,7 @@ export function RecipeCard({
         onClose={() => setShowDetail(false)}
         title={selectedRecipe?.name}
       >
-        {selectedRecipe && <RecipeDetail recipe={selectedRecipe} />}
+        {selectedRecipe && <RecipeDetail recipe={selectedRecipe} showFavorite={canFavorite(selectedRecipe)} />}
       </Modal>
 
       {/* 添加菜品弹窗 */}
@@ -332,6 +347,7 @@ export function RecipeCard({
           onCancel={() => setShowAddDish(false)}
           usedIds={new Set(mealPlan.dishes.map(d => d.id))}
           mealType={mealType}
+          sampleSettings={sampleSettings}
         />
       </Modal>
 
@@ -347,6 +363,7 @@ export function RecipeCard({
             setShowInspiration(false);
           }}
           onCancel={() => setShowInspiration(false)}
+          sampleSettings={sampleSettings}
         />
       </Modal>
     </>

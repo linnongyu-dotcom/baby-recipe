@@ -1,26 +1,28 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Lightbulb, Check } from 'lucide-react';
-import { Recipe, DISH_TYPE_LABELS } from '@/types';
+import { Recipe, UserSettings, DISH_TYPE_LABELS } from '@/types';
 import { useStore } from '@/store/useStore';
 import { findRecipesByIngredients } from '@/utils/recipeGenerator';
 
 interface IngredientInspirationProps {
   onSelect: (recipe: Recipe) => void;
   onCancel: () => void;
+  sampleSettings?: UserSettings;
 }
 
-export function IngredientInspiration({ onSelect, onCancel }: IngredientInspirationProps) {
+export function IngredientInspiration({ onSelect, onCancel, sampleSettings }: IngredientInspirationProps) {
   const [input, setInput] = useState('');
   const [results, setResults] = useState<Recipe[]>([]);
   const [searched, setSearched] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { settings, customRecipes } = useStore();
+  const { settings: profileSettings, customRecipes } = useStore();
+  const settings = sampleSettings ?? profileSettings;
 
   const handleSearch = () => {
     if (!input.trim() || !settings.babyAge) return;
     const ingredients = input.split(/[,，、\s]+/).filter(Boolean);
-    const found = findRecipesByIngredients(settings, customRecipes, ingredients);
+    const found = findRecipesByIngredients(settings, sampleSettings ? [] : customRecipes, ingredients);
     setResults(found);
     setSearched(true);
   };

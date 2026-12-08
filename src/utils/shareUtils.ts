@@ -12,12 +12,14 @@ import { recipes } from '@/data/recipes';
 // ============================================================
 
 const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner'];
+const catalogRecipeIds = new Set(recipes.map((recipe) => recipe.id));
 
 interface NewSharePlan {
   a: string;        // ageLabel
   g: AgeGroup;      // ageGroup for nutrition analysis
   p: string[];      // 21项固定顺序：每项逗号分隔的菜谱ID
   c?: CompactRecipe[]; // 自定义菜谱
+  s?: true;         // 示例食谱
 }
 
 // 旧版兼容格式
@@ -33,6 +35,7 @@ interface CompactRecipe {
   d: string;    // dishType
   m: string[];  // mainIngredients
   g: string[];  // ingredient names
+  q?: string[]; // ingredient amounts
   t: string[];  // steps
 }
 
@@ -43,20 +46,21 @@ function compactRecipe(r: Recipe): CompactRecipe {
     d: r.dishType,
     m: r.mainIngredients,
     g: r.ingredients.map(ing => ing.name),
+    q: r.ingredients.map(ing => ing.amount),
     t: r.steps,
   };
 }
 
-export function encodeShareData(weeklyPlan: WeeklyPlan, ageLabel: string, ageGroup: AgeGroup): string {
-  const customList: CompactRecipe[] = [];
+export function encodeShareData(weeklyPlan: WeeklyPlan, ageLabel: string, ageGroup: AgeGroup, isSample = false): string {
+  const customRecipes = new Map<string, CompactRecipe>();
 
   // 固定顺序的21项平面数组，替代嵌套对象
   const p: string[] = [];
   for (const day of DAYS_OF_WEEK) {
     for (const meal of MEAL_ORDER) {
       const ids = weeklyPlan[day][meal].dishes.map(d => {
-        if (d.id.startsWith('custom-')) {
-          customList.push(compactRecipe(d));
+        if (!catalogRecipeIds.has(d.id) && !customRecipes.has(d.id)) {
+          customRecipes.set(d.id, compactRecipe(d));
         }
         return d.id;
       });
@@ -65,9 +69,10 @@ export function encodeShareData(weeklyPlan: WeeklyPlan, ageLabel: string, ageGro
   }
 
   const data: NewSharePlan = { a: ageLabel, g: ageGroup, p };
-  if (customList.length > 0) {
-    data.c = customList;
+  if (customRecipes.size > 0) {
+    data.c = [...customRecipes.values()];
   }
+  if (isSample) data.s = true;
 
   const json = JSON.stringify(data);
   const compressed = gzip(new TextEncoder().encode(json));
@@ -85,7 +90,7 @@ function expandCompactRecipe(c: CompactRecipe): Recipe {
     name: c.n,
     dishType: c.d as Recipe['dishType'],
     mainIngredients: c.m,
-    ingredients: c.g.map(name => ({ name, amount: '适量' })),
+    ingredients: c.g.map((name, index) => ({ name, amount: c.q?.[index] ?? '适量' })),
     steps: c.t,
     ageGroups: [],
     tags: [],
@@ -120,7 +125,7 @@ function decodeCustomRecipes(
   }
 }
 
-function decodeOldPlan(oldP: OldSharePlan['p']): WeeklyPlan {
+function decodeOldPlan(oldP: OldSharePlan['p'], recipeMap: Map<string, Recipe>): WeeklyPlan {
   const weeklyPlan = {} as WeeklyPlan;
   for (const day of DAYS_OF_WEEK) {
     const dayData = oldP[day];
@@ -131,7 +136,7 @@ function decodeOldPlan(oldP: OldSharePlan['p']): WeeklyPlan {
       if (!Array.isArray(ids)) continue;
       const dishes: Recipe[] = [];
       for (const id of ids) {
-        const recipe = recipes.find(r => r.id === id);
+        const recipe = recipeMap.get(id);
         if (recipe) dishes.push(recipe);
       }
       weeklyPlan[day][meal] = { dishes };
@@ -159,7 +164,7 @@ function decodeNewPlan(newP: string[], recipeMap: Map<string, Recipe>): WeeklyPl
   return weeklyPlan;
 }
 
-export function decodeShareData(encoded: string): { weeklyPlan: WeeklyPlan; ageLabel: string; ageGroup?: AgeGroup } | null {
+export function decodeShareData(encoded: string): { weeklyPlan: WeeklyPlan; ageLabel: string; ageGroup?: AgeGroup; isSample?: boolean } | null {
   try {
     let base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
     while (base64.length % 4) base64 += '=';
@@ -186,12 +191,13 @@ export function decodeShareData(encoded: string): { weeklyPlan: WeeklyPlan; ageL
     } else if (isOldFormat(data)) {
       // 旧版嵌套对象格式
       decodeCustomRecipes(recipeMap, data.c);
-      weeklyPlan = decodeOldPlan(data.p);
+      weeklyPlan = decodeOldPlan(data.p, recipeMap);
     } else {
       return null;
     }
 
-    return { weeklyPlan, ageLabel: data.a, ageGroup: (data as NewSharePlan).g };
+    const { a: ageLabel, g: ageGroup, s } = data as NewSharePlan;
+    return { weeklyPlan, ageLabel, ageGroup, ...(s === true && { isSample: true }) };
   } catch {
     return null;
   }

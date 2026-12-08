@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Settings, Download, ChevronDown, Loader2, Share2, User, BookOpen, MoreHorizontal, Eye } from 'lucide-react';
 import { useStore } from '@/store/useStore';
@@ -12,7 +12,7 @@ import { ComplementaryFeedingPlan } from '@/components/recipe/ComplementaryFeedi
 import { FoodTracker } from '@/components/recipe/FoodTracker';
 import { BabySelector } from '@/components/baby/BabySelector';
 import { MilkKnowledge } from '@/components/baby/MilkKnowledge';
-import { DAYS_OF_WEEK, DAY_LABELS, DayOfWeek, AGE_GROUP_LABELS, AgeGroup, FoodRecord } from '@/types';
+import { DAYS_OF_WEEK, DAY_LABELS, DayOfWeek, AGE_GROUP_LABELS, AgeGroup, FoodRecord, MealType } from '@/types';
 import { calcAge, getMealLabels, getMealIcons } from '@/utils/babyProfile';
 import { downloadRecipePDF } from '@/utils/pdfGenerator';
 import { encodeShareData, decodeShareData } from '@/utils/shareUtils';
@@ -20,7 +20,10 @@ import { analyzeDayNutrition, analyzeWeekNutrition, generateSnacks, getMilkTip }
 import { BRAND, BRAND_ASSETS, setPageTitle } from '@/config/brand';
 import { weeklyPlanNeedsLunchRepair } from '@/utils/recipeGenerator';
 import { getSafetyNoticeKey, hasReadSafetyNotice, markSafetyNoticeRead } from '@/utils/safetyNotice';
-import { SampleRecipePage } from './SampleRecipePage';
+import { useSampleMenu } from '@/hooks/useSampleMenu';
+import { track } from '@/services/analytics';
+
+const MEALS: MealType[] = ['breakfast', 'lunch', 'dinner'];
 
 interface NutritionGuide {
   title: string;
@@ -244,17 +247,25 @@ export function RecipePage() {
   const sharedData = useMemo(() => shareParam ? decodeShareData(shareParam) : null, [shareParam]);
 
   if (!hasBabies && !sharedData) return <SampleRecipePage />;
-  return <PersonalRecipePage sharedData={sharedData} />;
+  return <RecipeExperience sharedData={sharedData} />;
 }
 
-function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof decodeShareData> }) {
+export function SampleRecipePage() {
+  const sample = useSampleMenu();
+  return <RecipeExperience sharedData={null} sample={sample} />;
+}
+
+function RecipeExperience({ sharedData, sample }: {
+  sharedData: ReturnType<typeof decodeShareData>;
+  sample?: ReturnType<typeof useSampleMenu>;
+}) {
   const navigate = useNavigate();
   const store = useStore();
   const { weeklyPlan, settings, babyName, babies, currentBabyId, regenerateMeal, regenerateDish, removeDish, swapMeals, setCustomMeal, addDish,
     foodRecords, feedingMonth, addFoodRecord, setFeedingMonth, generatePlan } = store;
 
   const [showNutritionGuide, setShowNutritionGuide] = useState(false);
-  const [, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [showWeeklyPlan, setShowWeeklyPlan] = useState(false);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
@@ -264,11 +275,13 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
   const lunchRepairState = useRef<{ signature: string; attempts: number }>({ signature: '', attempts: 0 });
 
   // 从宝宝档案计算年龄
-  const currentBaby = babies.find(b => b.id === currentBabyId);
+  const isSampleMode = Boolean(sample);
+  const isSharedSample = sharedData?.isSample === true;
+  const currentBaby = sample ? undefined : babies.find(b => b.id === currentBabyId);
   const babyAgeInfo = currentBaby ? calcAge(currentBaby.birthDate) : null;
-  const effectiveAgeGroup = sharedData ? sharedData.ageGroup ?? null : babyAgeInfo?.ageGroup ?? settings.babyAge;
+  const effectiveAgeGroup = sample?.age ?? (sharedData ? sharedData.ageGroup ?? null : babyAgeInfo?.ageGroup ?? settings.babyAge);
   const isInfantFeeding = !sharedData && babyAgeInfo?.growthStage === 'infant_feeding'; // 0-5月
-  const isUnderOneYear = sharedData
+  const isUnderOneYear = sample || sharedData
     ? effectiveAgeGroup === '6-8m' || effectiveAgeGroup === '9-11m'
     : babyAgeInfo?.isUnderOneYear ?? true;
   const mealLabels = getMealLabels(isUnderOneYear);
@@ -324,7 +337,9 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
 
   useEffect(() => {
     if (isShareMode) {
-      setPageTitle('分享食谱');
+      setPageTitle(isSharedSample ? '分享的示例食谱' : '分享食谱');
+    } else if (isSampleMode) {
+      setPageTitle('宝宝一周食谱示例');
     } else if (currentBaby) {
       const name = currentBaby.nickname || '宝宝';
       setPageTitle(`${name}的食谱`);
@@ -333,9 +348,9 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
     } else {
       setPageTitle('今日食谱');
     }
-  }, [currentBaby, babyName, isShareMode]);
+  }, [currentBaby, babyName, isSampleMode, isSharedSample, isShareMode]);
 
-  const displayPlan = sharedData?.weeklyPlan || weeklyPlan;
+  const displayPlan = sample?.plan ?? sharedData?.weeklyPlan ?? weeklyPlan;
   const displayAgeLabel = sharedData?.ageLabel || (effectiveAgeGroup ? AGE_GROUP_LABELS[effectiveAgeGroup] : '');
 
   const todayDay = useMemo((): DayOfWeek => {
@@ -359,7 +374,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
 
   // 自动生成/重新生成食谱
   useEffect(() => {
-    if (isShareMode || isInfantFeeding || babies.length === 0 || !effectiveAgeGroup) return;
+    if (isSampleMode || isShareMode || isInfantFeeding || babies.length === 0 || !effectiveAgeGroup) return;
     
     // 需要重新生成的情况：
     // 1. 无食谱
@@ -396,9 +411,9 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
       }
       generatePlan();
     }
-  }, [babies.length, effectiveAgeGroup, generatePlan, isInfantFeeding, isShareMode, settings.babyAge, weeklyPlan]);
+  }, [babies.length, effectiveAgeGroup, generatePlan, isInfantFeeding, isSampleMode, isShareMode, settings.babyAge, weeklyPlan]);
 
-  if (!weeklyPlan && !isShareMode && !isInfantFeeding && effectiveAgeGroup) {
+  if (!displayPlan && !isShareMode && !isInfantFeeding && effectiveAgeGroup) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 flex items-center justify-center">
         <div className="text-center">
@@ -410,9 +425,8 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
   }
 
   const handleShare = async () => {
-    if (!weeklyPlan) return;
-    const ageLabel = effectiveAgeGroup ? AGE_GROUP_LABELS[effectiveAgeGroup] : '宝宝';
-    const encoded = encodeShareData(weeklyPlan, ageLabel, effectiveAgeGroup!);
+    if (!displayPlan || !effectiveAgeGroup) return;
+    const encoded = encodeShareData(displayPlan, displayAgeLabel, effectiveAgeGroup, isSampleMode || isSharedSample);
     const url = `${window.location.origin}/recipe?share=${encoded}`;
     try {
       await navigator.clipboard.writeText(url);
@@ -428,7 +442,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
     setShowDownloadModal(false);
     setDownloading(true);
     try {
-      await downloadRecipePDF(displayPlan, effectiveAgeGroup, targetDay);
+      await downloadRecipePDF(displayPlan, effectiveAgeGroup, targetDay, isSampleMode || isSharedSample);
     } catch (e) {
       console.error('PDF生成失败', e);
       alert('PDF生成失败，请重试');
@@ -461,13 +475,54 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
     return `${allDishes.length}道菜`;
   };
 
-  // 统一的餐次标题和图标（用于 RecipeCard）
-  const getMealTitle = (mealType: 'breakfast' | 'lunch' | 'dinner') => {
-    return isUnderOneYear ? mealLabels[mealType] : undefined;
+  const renderMeals = (day: DayOfWeek) => {
+    const dayPlan = displayPlan[day];
+    const meals = sample
+      ? MEALS.filter((meal) => sample.initialPlan[day][meal].dishes.length > 0)
+      : isTwoMeal ? MEALS.filter((meal) => meal === 'breakfast' || (
+        meal === 'lunch' && showSecondMealFor9m && dayPlan.lunch.dishes.length > 0
+      )) : MEALS;
+    const columns = meals.length === 3 ? 'md:grid-cols-3' : meals.length === 2 ? 'md:grid-cols-2' : '';
+    const onSwap = isTwoMeal || isShareMode ? undefined : () => (
+      sample ? sample.swapLunchAndDinner(day) : swapMeals(day)
+    );
+
+    return (
+      <>
+        <div className={`grid gap-4 ${columns}`}>
+          {meals.map((mealType) => (
+            <RecipeCard
+              key={`${day}-${effectiveAgeGroup}-${mealType}`}
+              mealPlan={dayPlan[mealType]}
+              mealType={mealType}
+              ageGroup={effectiveAgeGroup}
+              mealTitle={mealLabels[mealType]}
+              mealEmoji={mealIcons[mealType]}
+              sampleSettings={sample?.settings}
+              readOnly={isShareMode}
+              onSwap={onSwap}
+              onRefresh={() => sample ? sample.changeMeal(day, mealType) : regenerateMeal(day, mealType)}
+              onReplaceDish={(index) => sample ? sample.changeMeal(day, mealType, index) : regenerateDish(day, mealType, index)}
+              onRemoveDish={(index) => sample ? sample.removeDish(day, mealType, index) : removeDish(day, mealType, index)}
+              onAddDish={(recipe) => sample ? sample.addDish(day, mealType, recipe) : addDish(day, mealType, recipe)}
+              onInspiration={(recipe) => sample ? sample.addDish(day, mealType, recipe) : (
+                setCustomMeal(day, mealType, { dishes: [...dayPlan[mealType].dishes, recipe] })
+              )}
+              onViewRecipe={sample ? () => track('sample_recipe_viewed', { age_group: sample.age, meal_type: mealType }) : undefined}
+            />
+          ))}
+        </div>
+        {sample && (
+          <p role="status" className="mt-2 text-sm text-purple-800">
+            {sample.changeMessage?.day === day ? sample.changeMessage.text : ''}
+          </p>
+        )}
+      </>
+    );
   };
-  const getMealEmoji = (mealType: 'breakfast' | 'lunch' | 'dinner') => {
-    return isUnderOneYear ? mealIcons[mealType] : undefined;
-  };
+
+  const canExport = Boolean(displayPlan && !isInfantFeeding && (isSampleMode || isSharedSample || !is6to8m));
+  const canShare = canExport && Boolean(effectiveAgeGroup) && !isShareMode;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 py-8 px-4">
@@ -480,7 +535,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
             className="mb-4 p-4 bg-green-50 border border-green-200 rounded-xl flex items-center justify-between"
           >
             <div>
-              <p className="font-semibold text-green-800">📋 家人分享的{BRAND.name}食谱</p>
+              <p className="font-semibold text-green-800">{isSharedSample ? '分享的示例食谱' : `家人分享的${BRAND.name}食谱`}</p>
               <p className="text-sm text-green-600">{displayAgeLabel}</p>
             </div>
             <p className="text-xs text-green-500">只读模式 · 仅供参考</p>
@@ -497,7 +552,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
             <h1 className="text-xl sm:text-2xl font-bold text-gray-800 flex items-center gap-2">
               <img src={BRAND_ASSETS.logo} alt={BRAND.name} className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex-shrink-0" />
               {isShareMode ? (
-                <span className="whitespace-nowrap">分享食谱</span>
+                <span className="whitespace-nowrap">{isSharedSample ? '示例食谱' : '分享食谱'}</span>
               ) : is9m ? (
                 <span className="whitespace-nowrap">9个月 辅食进阶期 营养科学指南</span>
               ) : is10m ? (
@@ -506,7 +561,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
                 <span className="whitespace-nowrap">11个月 家庭饮食过渡期 营养科学指南</span>
               ) : (
                 <span className="whitespace-nowrap">
-                  {currentBaby
+                  {isSampleMode ? '宝宝今天吃什么？' : currentBaby
                     ? `${currentBaby.nickname || '宝宝'} 今天吃什么？`
                     : babyName
                     ? `${babyName} 今天吃什么？`
@@ -534,36 +589,68 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
             {!isShareMode && currentBaby && (
               <BabySelector onNavigateToProfile={() => navigate('/baby-profile')} />
             )}
-            {!currentBaby && !isShareMode && babies.length > 0 && (
+            {!isSampleMode && !currentBaby && !isShareMode && babies.length > 0 && (
               <Button onClick={() => navigate('/baby-profile')} variant="outline" size="sm">
                 <User className="w-4 h-4" />
                 选择宝宝
               </Button>
             )}
             {!isShareMode && (
-              <>
-                <Button onClick={() => navigate('/my-recipes')} variant="outline" size="sm" className="whitespace-nowrap">
-                  <BookOpen className="w-4 h-4" />
-                  我的食谱
-                </Button>
-                {/* 分享功能暂时隐藏，跳转链接404 */}
-                {/* {!isInfantFeeding && (
-                  <Button onClick={handleShare} variant="outline" size="sm">
-                    {shareCopied ? <Check className="w-4 h-4 text-green-500" /> : <Share2 className="w-4 h-4" />}
-                    {shareCopied ? '已复制' : '分享'}
-                  </Button>
-                )} */}
-              </>
+              <Button onClick={() => navigate('/my-recipes')} variant="outline" size="sm" className="gap-1 whitespace-nowrap">
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
+                我的食谱
+              </Button>
             )}
-            {!isShareMode && <button aria-label="更多功能" onClick={() => setShowMoreMenu(true)} className="p-2 rounded-xl hover:bg-purple-100"><MoreHorizontal className="w-5 h-5" /></button>}
+            {sample && (
+              <Link
+                to="/setup"
+                state={{ entry: 'sample' }}
+                onClick={() => track('sample_profile_cta_clicked', { age_group: sample.age })}
+                className="inline-flex items-center whitespace-nowrap rounded-full bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700"
+              >
+                开启专属食谱
+              </Link>
+            )}
+            {!isShareMode && !isSampleMode && <button aria-label="更多功能" onClick={() => setShowMoreMenu(true)} className="p-2 rounded-xl hover:bg-purple-100"><MoreHorizontal className="w-5 h-5" /></button>}
           </div>
         </motion.div>
+
+        {sample && (
+          <section aria-label="示例餐单设置" className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-purple-100 bg-white/70 px-4 py-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+              示例食谱 · 年龄段
+              <select
+                value={sample.age}
+                onChange={(event) => sample.changeAge(event.currentTarget.value as AgeGroup)}
+                className="rounded-lg border border-purple-200 bg-white px-2 py-1.5 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700"
+              >
+                {Object.entries(AGE_GROUP_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <p className="text-sm text-gray-600">可换菜、加菜、删菜和收藏。建档后可按宝宝的月龄、过敏和偏好排餐。</p>
+          </section>
+        )}
+
+        {(canExport || canShare) && (
+          <div role="group" aria-label="导出食谱" className="mb-5 flex flex-wrap items-center gap-2">
+            {canExport && (
+              <Button onClick={() => setShowDownloadModal(true)} disabled={downloading} variant="outline" size="sm" className="gap-1.5 bg-white text-purple-800">
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {downloading ? '正在生成 PDF…' : '下载 PDF'}
+              </Button>
+            )}
+            {canShare && (
+              <Button onClick={handleShare} variant="outline" size="sm" className="gap-1.5 bg-white text-purple-800">
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                {shareCopied ? '链接已复制' : '分享食谱'}
+              </Button>
+            )}
+          </div>
+        )}
 
         <Modal isOpen={showMoreMenu} onClose={() => setShowMoreMenu(false)} title="更多">
           <div className="space-y-2">
             <button onClick={() => navigate('/setup')} className="menu-btn"><Settings />宝宝与偏好设置</button>
-            {!is6to8m && !isInfantFeeding && <button onClick={() => { setShowMoreMenu(false); setShowDownloadModal(true); }} className="menu-btn"><Download />下载今日或本周食谱</button>}
-            {!isInfantFeeding && <button onClick={() => { setShowMoreMenu(false); handleShare(); }} className="menu-btn"><Share2 />{shareCopied ? '分享链接已复制' : '分享食谱'}</button>}
             <button onClick={() => navigate('/recipe/sample')} className="menu-btn"><Eye />查看示例食谱</button>
           </div>
         </Modal>
@@ -670,7 +757,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
         )}
 
         {/* 6-8 月龄：辅食添加参考计划 */}
-        {!isShareMode && is6to8m && !isInfantFeeding && (
+        {!isSampleMode && !isShareMode && is6to8m && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -685,7 +772,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
         )}
 
         {/* 宝宝添加记录（6-8 月龄） */}
-         {!isShareMode && is6to8m && !isInfantFeeding && (
+         {!isSampleMode && !isShareMode && is6to8m && !isInfantFeeding && (
            <FoodTracker
              babyMonth={feedingMonth}
              foodRecords={foodRecords}
@@ -694,7 +781,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
          )}
 
         {/* 今日推荐（非 6-8m 且非婴儿喂养期） */}
-        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
+        {displayPlan && (isSampleMode || isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -705,98 +792,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
               <h2 className="text-xl font-semibold text-gray-800">今日推荐</h2>
               <span className="text-sm text-gray-500">{DAY_LABELS[todayDay]}</span>
             </div>
-            {isTwoMeal ? (
-              /* 两餐布局 */
-              <div className={showSecondMealFor9m ? "grid md:grid-cols-2 gap-4" : ""}>
-                <RecipeCard
-                  mealPlan={displayPlan[todayDay].breakfast}
-                  mealType="breakfast"
-                  ageGroup={effectiveAgeGroup}
-                  mealTitle={getMealTitle('breakfast')}
-                  mealEmoji={getMealEmoji('breakfast')}
-                  onRefresh={() => regenerateMeal(todayDay, 'breakfast')}
-                  onReplaceDish={(idx) => regenerateDish(todayDay, 'breakfast', idx)}
-                  onRemoveDish={(idx) => removeDish(todayDay, 'breakfast', idx)}
-                  onInspiration={(recipe) =>
-                    setCustomMeal(todayDay, 'breakfast', { dishes: [...displayPlan[todayDay].breakfast.dishes, recipe] })
-                  }
-                  onAddDish={(recipe) => addDish(todayDay, 'breakfast', recipe)}
-                  readOnly={isShareMode}
-                />
-                {showSecondMealFor9m && displayPlan[todayDay].lunch.dishes.length > 0 && (
-                  <RecipeCard
-                    mealPlan={displayPlan[todayDay].lunch}
-                    mealType="lunch"
-                    ageGroup={effectiveAgeGroup}
-                    mealTitle={getMealTitle('lunch')}
-                    mealEmoji={getMealEmoji('lunch')}
-                    onRefresh={() => regenerateMeal(todayDay, 'lunch')}
-                    onReplaceDish={(idx) => regenerateDish(todayDay, 'lunch', idx)}
-                    onRemoveDish={(idx) => removeDish(todayDay, 'lunch', idx)}
-                    onInspiration={(recipe) =>
-                      setCustomMeal(todayDay, 'lunch', { dishes: [...displayPlan[todayDay].lunch.dishes, recipe] })
-                    }
-                    onAddDish={(recipe) => addDish(todayDay, 'lunch', recipe)}
-                    readOnly={isShareMode}
-                  />
-                )}
-              </div>
-            ) : (
-              /* 三餐布局 */
-              <div className="grid md:grid-cols-3 gap-4">
-                <RecipeCard
-                  mealPlan={displayPlan[todayDay].breakfast}
-                  mealType="breakfast"
-                  ageGroup={effectiveAgeGroup}
-                  mealTitle={getMealTitle('breakfast')}
-                  mealEmoji={getMealEmoji('breakfast')}
-                  onRefresh={() => regenerateMeal(todayDay, 'breakfast')}
-                  onReplaceDish={(idx) => regenerateDish(todayDay, 'breakfast', idx)}
-                  onRemoveDish={(idx) => removeDish(todayDay, 'breakfast', idx)}
-                  onInspiration={(recipe) =>
-                    setCustomMeal(todayDay, 'breakfast', { dishes: [...displayPlan[todayDay].breakfast.dishes, recipe] })
-                  }
-                  onAddDish={(recipe) => addDish(todayDay, 'breakfast', recipe)}
-                  readOnly={isShareMode}
-                />
-                <div className="space-y-2">
-                  <RecipeCard
-                    mealPlan={displayPlan[todayDay].lunch}
-                    mealType="lunch"
-                    ageGroup={effectiveAgeGroup}
-                    mealTitle={getMealTitle('lunch')}
-                    mealEmoji={getMealEmoji('lunch')}
-                    onRefresh={() => regenerateMeal(todayDay, 'lunch')}
-                    onReplaceDish={(idx) => regenerateDish(todayDay, 'lunch', idx)}
-                    onRemoveDish={(idx) => removeDish(todayDay, 'lunch', idx)}
-                    onInspiration={(recipe) =>
-                      setCustomMeal(todayDay, 'lunch', { dishes: [...displayPlan[todayDay].lunch.dishes, recipe] })
-                    }
-                    onSwap={() => swapMeals(todayDay)}
-                    onAddDish={(recipe) => addDish(todayDay, 'lunch', recipe)}
-                    readOnly={isShareMode}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <RecipeCard
-                    mealPlan={displayPlan[todayDay].dinner}
-                    mealType="dinner"
-                    ageGroup={effectiveAgeGroup}
-                    mealTitle={getMealTitle('dinner')}
-                    mealEmoji={getMealEmoji('dinner')}
-                    onRefresh={() => regenerateMeal(todayDay, 'dinner')}
-                    onReplaceDish={(idx) => regenerateDish(todayDay, 'dinner', idx)}
-                    onRemoveDish={(idx) => removeDish(todayDay, 'dinner', idx)}
-                    onInspiration={(recipe) =>
-                      setCustomMeal(todayDay, 'dinner', { dishes: [...displayPlan[todayDay].dinner.dishes, recipe] })
-                    }
-                    onSwap={() => swapMeals(todayDay)}
-                    onAddDish={(recipe) => addDish(todayDay, 'dinner', recipe)}
-                    readOnly={isShareMode}
-                  />
-                </div>
-              </div>
-            )}
+            {renderMeals(todayDay)}
           </motion.div>
         )}
 
@@ -952,7 +948,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
         )}
 
         {/* 本周推荐 */}
-        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
+        {displayPlan && (isSampleMode || isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -960,7 +956,11 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
             className="mb-6 bg-white/60 backdrop-blur rounded-2xl border border-purple-100 overflow-hidden shadow-sm"
           >
             <button
-              onClick={() => setShowWeeklyPlan(!showWeeklyPlan)}
+              onClick={() => {
+                setShowWeeklyPlan(!showWeeklyPlan);
+                if (!showWeeklyPlan && sample) track('sample_week_viewed', { age_group: sample.age });
+              }}
+              aria-expanded={showWeeklyPlan}
               className="w-full p-5 flex items-center justify-between text-left hover:bg-purple-50/50 transition-colors"
             >
               <div>
@@ -995,7 +995,6 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
                 >
                   <div className="px-5 pb-5 space-y-3 border-t border-gray-100 pt-5">
                     {DAYS_OF_WEEK.map((day, dayIndex) => {
-                      const dayPlan = displayPlan[day];
                       const isDayExpanded = expandedWeekDays.has(day);
                       const toggleDay = () => {
                         setExpandedWeekDays(prev => {
@@ -1045,96 +1044,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
                                 className="overflow-hidden"
                               >
                                 <div className="px-4 pb-4 border-t border-gray-100 pt-4">
-                                  {isTwoMeal ? (
-                                    <div className={showSecondMealFor9m ? "grid md:grid-cols-2 gap-4" : ""}>
-                                      <RecipeCard
-                                        mealPlan={dayPlan.breakfast}
-                                        mealType="breakfast"
-                                        ageGroup={effectiveAgeGroup}
-                                        mealTitle={getMealTitle('breakfast')}
-                                        mealEmoji={getMealEmoji('breakfast')}
-                                        onRefresh={() => regenerateMeal(day, 'breakfast')}
-                                        onReplaceDish={(idx) => regenerateDish(day, 'breakfast', idx)}
-                                        onRemoveDish={(idx) => removeDish(day, 'breakfast', idx)}
-                                        onInspiration={(recipe) =>
-                                          setCustomMeal(day, 'breakfast', { dishes: [...dayPlan.breakfast.dishes, recipe] })
-                                        }
-                                        onAddDish={(recipe) => addDish(day, 'breakfast', recipe)}
-                                        readOnly={isShareMode}
-                                      />
-                                      {showSecondMealFor9m && dayPlan.lunch.dishes.length > 0 && (
-                                        <RecipeCard
-                                          mealPlan={dayPlan.lunch}
-                                          mealType="lunch"
-                                          ageGroup={effectiveAgeGroup}
-                                          mealTitle={getMealTitle('lunch')}
-                                          mealEmoji={getMealEmoji('lunch')}
-                                          onRefresh={() => regenerateMeal(day, 'lunch')}
-                                          onReplaceDish={(idx) => regenerateDish(day, 'lunch', idx)}
-                                          onRemoveDish={(idx) => removeDish(day, 'lunch', idx)}
-                                          onInspiration={(recipe) =>
-                                            setCustomMeal(day, 'lunch', { dishes: [...dayPlan.lunch.dishes, recipe] })
-                                          }
-                                          onAddDish={(recipe) => addDish(day, 'lunch', recipe)}
-                                          readOnly={isShareMode}
-                                        />
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <div className="grid md:grid-cols-3 gap-4">
-                                    <RecipeCard
-                                      mealPlan={dayPlan.breakfast}
-                                      mealType="breakfast"
-                                      ageGroup={effectiveAgeGroup}
-                                      mealTitle={getMealTitle('breakfast')}
-                                      mealEmoji={getMealEmoji('breakfast')}
-                                      onRefresh={() => regenerateMeal(day, 'breakfast')}
-                                      onReplaceDish={(idx) => regenerateDish(day, 'breakfast', idx)}
-                                      onRemoveDish={(idx) => removeDish(day, 'breakfast', idx)}
-                                      onInspiration={(recipe) =>
-                                        setCustomMeal(day, 'breakfast', { dishes: [...dayPlan.breakfast.dishes, recipe] })
-                                      }
-                                      onAddDish={(recipe) => addDish(day, 'breakfast', recipe)}
-                                      readOnly={isShareMode}
-                                    />
-                                    <div className="space-y-2">
-                                      <RecipeCard
-                                        mealPlan={dayPlan.lunch}
-                                        mealType="lunch"
-                                        ageGroup={effectiveAgeGroup}
-                                        mealTitle={getMealTitle('lunch')}
-                                        mealEmoji={getMealEmoji('lunch')}
-                                        onRefresh={() => regenerateMeal(day, 'lunch')}
-                                        onReplaceDish={(idx) => regenerateDish(day, 'lunch', idx)}
-                                        onRemoveDish={(idx) => removeDish(day, 'lunch', idx)}
-                                        onInspiration={(recipe) =>
-                                          setCustomMeal(day, 'lunch', { dishes: [...dayPlan.lunch.dishes, recipe] })
-                                        }
-                                        onSwap={() => swapMeals(day)}
-                                        onAddDish={(recipe) => addDish(day, 'lunch', recipe)}
-                                        readOnly={isShareMode}
-                                      />
-                                    </div>
-                                    <div className="space-y-2">
-                                      <RecipeCard
-                                        mealPlan={dayPlan.dinner}
-                                        mealType="dinner"
-                                        ageGroup={effectiveAgeGroup}
-                                        mealTitle={getMealTitle('dinner')}
-                                        mealEmoji={getMealEmoji('dinner')}
-                                        onRefresh={() => regenerateMeal(day, 'dinner')}
-                                        onReplaceDish={(idx) => regenerateDish(day, 'dinner', idx)}
-                                        onRemoveDish={(idx) => removeDish(day, 'dinner', idx)}
-                                        onInspiration={(recipe) =>
-                                          setCustomMeal(day, 'dinner', { dishes: [...dayPlan.dinner.dishes, recipe] })
-                                        }
-                                        onSwap={() => swapMeals(day)}
-                                        onAddDish={(recipe) => addDish(day, 'dinner', recipe)}
-                                        readOnly={isShareMode}
-                                      />
-                                    </div>
-                                  </div>
-                                  )}
+                                  {renderMeals(day)}
 
                                   {/* 当日加餐建议 */}
                                   {!isTwoMeal && !isInfantFeeding && effectiveAgeGroup && (
@@ -1244,6 +1154,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
           transition={{ delay: 0.7 }}
           className="mt-8 text-center text-gray-400 text-xs"
         >
+          {isSampleMode && <p className="mb-2">示例仅作家庭饮食参考，未按宝宝的过敏信息和饮食偏好筛选。</p>}
           <FeedingDisclaimer className="mb-2" onShowSafetyNotice={() => setShowSafetyNotice(true)} />
           <p>营养数据来源参考</p>
           <p>《中国居民膳食指南（2022）》《中国居民膳食营养素参考摄入量（DRIs）》</p>
@@ -1255,7 +1166,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
         <Modal
           isOpen={showDownloadModal}
           onClose={() => setShowDownloadModal(false)}
-          title="选择下载内容"
+          title={isSampleMode || isSharedSample ? '下载示例食谱' : '选择下载内容'}
         >
           <div className="space-y-3">
             <button
@@ -1266,7 +1177,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
               <div>
                 <div className="font-semibold text-gray-800">下载今日食谱</div>
                 <div className="text-sm text-gray-500">
-                  {DAY_LABELS[todayDay]} · {isTwoMeal ? '2餐辅食' : '早中晚三餐'}
+                  {DAY_LABELS[todayDay]} · {displayPlan && getDayNutritionSummary(todayDay)}
                 </div>
               </div>
             </button>
@@ -1278,7 +1189,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
               <div>
                 <div className="font-semibold text-gray-800">下载一周食谱</div>
                 <div className="text-sm text-gray-500">
-                  {isTwoMeal ? '7天 × 2餐辅食' : '7天 × 21餐完整食谱'}
+                  本周 7 天餐单
                 </div>
               </div>
             </button>
