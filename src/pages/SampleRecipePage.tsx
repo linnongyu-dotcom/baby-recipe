@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, Download } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/common/Card';
 import { Modal } from '@/components/common/Modal';
@@ -92,18 +93,45 @@ export function SampleRecipePage() {
             <img src={BRAND_ASSETS.logo} alt="" className="h-9 w-9 rounded-xl" />
             {BRAND.name}
           </div>
-          <Link
-            to="/setup"
-            state={{ entry: 'sample' }}
-            onClick={() => track('sample_profile_cta_clicked', { age_group: age })}
-            className="rounded-full bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700"
-          >
-            给宝宝生成食谱
-          </Link>
+          <nav aria-label="食谱工具" className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/my-recipes"
+              className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-white px-3 py-2 text-sm font-medium text-purple-800 hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700"
+            >
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+              我的食谱
+            </Link>
+            <Link
+              to="/setup"
+              state={{ entry: 'sample' }}
+              onClick={() => track('sample_profile_cta_clicked', { age_group: age })}
+              className="rounded-full bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700"
+            >
+              开启专属食谱
+            </Link>
+          </nav>
         </header>
 
         <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">宝宝今天吃什么？</h1>
         <p className="mt-2 text-sm text-gray-600 sm:text-base">选个年龄段，先试试示例食谱。每道菜都能看做法、试着换一道。</p>
+
+        <section aria-labelledby="personal-plan-benefits" className="mt-4 rounded-xl border border-purple-100 bg-white/70 px-3.5 py-3 text-sm text-gray-700 sm:flex sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-2">
+          <h2 id="personal-plan-benefits" className="font-semibold text-purple-900">创建宝宝档案后</h2>
+          <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 sm:mt-0">
+            <li className="inline-flex items-center gap-1.5">
+              <CalendarDays className="h-4 w-4 text-purple-600" aria-hidden="true" />
+              按月龄和偏好安排餐单
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <ChartNoAxesColumnIncreasing className="h-4 w-4 text-purple-600" aria-hidden="true" />
+              查看营养概览
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <Download className="h-4 w-4 text-purple-600" aria-hidden="true" />
+              下载 PDF 或分享给家人
+            </li>
+          </ul>
+        </section>
 
         <div className="my-5 flex flex-wrap items-end justify-between gap-4">
           <label className="grid gap-1 text-sm font-medium text-gray-700">
