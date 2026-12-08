@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, Download } from 'lucide-react';
+import { BookOpen, CalendarDays, ChartNoAxesColumnIncreasing, Download, ListPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/common/Card';
 import { Modal } from '@/components/common/Modal';
@@ -121,6 +121,10 @@ export function SampleRecipePage() {
             <li className="inline-flex items-center gap-1.5">
               <CalendarDays className="h-4 w-4 text-purple-600" aria-hidden="true" />
               按月龄和偏好安排餐单
+            </li>
+            <li className="inline-flex items-center gap-1.5">
+              <ListPlus className="h-4 w-4 text-purple-600" aria-hidden="true" />
+              收藏、添加和删除菜品
             </li>
             <li className="inline-flex items-center gap-1.5">
               <ChartNoAxesColumnIncreasing className="h-4 w-4 text-purple-600" aria-hidden="true" />
