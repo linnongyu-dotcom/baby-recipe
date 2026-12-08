@@ -1,7 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Settings, Download, ChevronDown, Loader2, Share2, User, BookOpen, MoreHorizontal } from 'lucide-react';
+import { Settings, Download, ChevronDown, Loader2, Share2, User, BookOpen, MoreHorizontal, Eye } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
@@ -564,6 +564,7 @@ function PersonalRecipePage({ sharedData }: { sharedData: ReturnType<typeof deco
             <button onClick={() => navigate('/setup')} className="menu-btn"><Settings />宝宝与偏好设置</button>
             {!is6to8m && !isInfantFeeding && <button onClick={() => { setShowMoreMenu(false); setShowDownloadModal(true); }} className="menu-btn"><Download />下载今日或本周食谱</button>}
             {!isInfantFeeding && <button onClick={() => { setShowMoreMenu(false); handleShare(); }} className="menu-btn"><Share2 />{shareCopied ? '分享链接已复制' : '分享食谱'}</button>}
+            <button onClick={() => navigate('/recipe/sample')} className="menu-btn"><Eye />查看示例食谱</button>
           </div>
         </Modal>
 

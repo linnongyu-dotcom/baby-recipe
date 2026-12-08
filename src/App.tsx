@@ -20,6 +20,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomeRoute />} />
         <Route path="/recipe" element={<RecipePage />} />
+        <Route path="/recipe/sample" element={<SampleRecipePage />} />
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/baby-profile" element={<BabyProfilePage />} />
         <Route path="/my-recipes" element={<MyRecipesPage />} />
