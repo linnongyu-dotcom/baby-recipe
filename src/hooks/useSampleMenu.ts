@@ -11,7 +11,7 @@ const MEALS: MealType[] = ['breakfast', 'lunch', 'dinner'];
 
 function createSampleMenu(age: AgeGroup) {
   const settings: UserSettings = { babyAge: age, allergies: [], dislikes: [], likes: [] };
-  const plan = generateWeeklyPlan(settings, { seed: `sample-${age}` });
+  const plan = age === '6-8m' ? null : generateWeeklyPlan(settings, { seed: `sample-${age}` });
   return { age, settings, plan, initialPlan: plan };
 }
 
@@ -37,15 +37,19 @@ export function useSampleMenu(initialAge: AgeGroup = DEFAULT_AGE) {
   }
 
   function updateDay(day: DayOfWeek, nextDay: DayPlan) {
-    setMenu((current) => ({ ...current, plan: { ...current.plan, [day]: nextDay } }));
+    setMenu((current) => current.plan && current.age === age
+      ? { ...current, plan: { ...current.plan, [day]: nextDay } }
+      : current);
   }
 
   function updateMeal(day: DayOfWeek, mealType: MealType, nextMeal: MealPlan) {
+    if (!plan) return;
     updateDay(day, { ...plan[day], [mealType]: nextMeal });
     setChangeMessage({ day, text: `已更新${DAY_LABELS[day]}的${labels[mealType]}。` });
   }
 
   function changeMeal(day: DayOfWeek, mealType: MealType, dishIndex?: number) {
+    if (!plan) return;
     const dayPlan = plan[day];
     const currentMeal = dayPlan[mealType];
     // The generator can adjust adjacent meals while checking variety.
@@ -83,6 +87,7 @@ export function useSampleMenu(initialAge: AgeGroup = DEFAULT_AGE) {
   }
 
   function addDish(day: DayOfWeek, mealType: MealType, recipe: Recipe) {
+    if (!plan) return;
     const meal = plan[day][mealType];
     if (meal.dishes.some((dish) => dish.id === recipe.id)) {
       setChangeMessage({ day, text: '这道菜已经在本餐里了。' });
@@ -96,11 +101,13 @@ export function useSampleMenu(initialAge: AgeGroup = DEFAULT_AGE) {
   }
 
   function removeDish(day: DayOfWeek, mealType: MealType, index: number) {
+    if (!plan) return;
     const meal = plan[day][mealType];
     updateMeal(day, mealType, { ...meal, dishes: meal.dishes.filter((_, dishIndex) => dishIndex !== index) });
   }
 
   function swapLunchAndDinner(day: DayOfWeek) {
+    if (!plan) return;
     const nextDay = swapMeals(plan[day], age);
     if (nextDay === plan[day]) {
       setChangeMessage({ day, text: '这天的午餐和晚餐暂时无法互换。' });

@@ -154,7 +154,9 @@ export function PublicFoodPage({ id }: { id: FoodPageId }) {
         <h1 className="text-2xl font-bold leading-tight text-gray-900 sm:text-3xl">{page.title}</h1>
         <p className="mt-3 text-sm leading-7 text-gray-700 sm:text-base">{page.description}</p>
         <div className="my-6 rounded-2xl border border-purple-100 bg-white p-4 sm:p-6"><Content /></div>
-        <SampleLink age={id === 'week' ? '9-11m' : '6-8m'}>体验可调整的辅食食谱</SampleLink>
+        <SampleLink age={id === 'week' ? '9-11m' : '6-8m'}>
+          {id === 'week' ? '体验可调整的辅食食谱' : '查看6–8个月辅食添加计划'}
+        </SampleLink>
         <footer className="mt-8 space-y-4 border-t border-purple-200 pt-5">
           <FoodGuideLinks exclude={id} />
           <p className="text-xs leading-6 text-gray-600">辅食资料参考 <a href={feedingGuideline.url} className="underline underline-offset-2">{feedingGuideline.title}</a></p>

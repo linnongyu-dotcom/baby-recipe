@@ -274,6 +274,7 @@ function RecipeExperience({ sharedData, sample }: {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showSafetyNotice, setShowSafetyNotice] = useState(false);
+  const [sampleFeedingMonth, setSampleFeedingMonth] = useState<6 | 7 | 8>(6);
   const [expandedWeekDays, setExpandedWeekDays] = useState<Set<DayOfWeek>>(new Set());
   const lunchRepairState = useRef<{ signature: string; attempts: number }>({ signature: '', attempts: 0 });
 
@@ -302,6 +303,7 @@ function RecipeExperience({ sharedData, sample }: {
   const is6to8m = effectiveAgeGroup === '6-8m';
   const is9to11m = effectiveAgeGroup === '9-11m';
   const isTwoMeal = is6to8m || is9to11m;
+  const templateMonth = isSampleMode ? sampleFeedingMonth : feedingMonth;
 
   // 宝宝精确月龄（9/10/11）
   const babyMonth = sharedData ? undefined : babyAgeInfo?.totalMonths;
@@ -342,7 +344,7 @@ function RecipeExperience({ sharedData, sample }: {
     if (isShareMode) {
       setPageTitle(isSharedSample ? '分享的示例食谱' : '分享食谱');
     } else if (isSampleMode) {
-      setPageTitle('宝宝一周食谱示例');
+      setPageTitle(is6to8m ? '辅食添加计划示例' : '宝宝一周食谱示例');
     } else if (currentBaby) {
       const name = currentBaby.nickname || '宝宝';
       setPageTitle(`${name}的食谱`);
@@ -351,9 +353,9 @@ function RecipeExperience({ sharedData, sample }: {
     } else {
       setPageTitle('今日食谱');
     }
-  }, [currentBaby, babyName, isSampleMode, isSharedSample, isShareMode]);
+  }, [currentBaby, babyName, is6to8m, isSampleMode, isSharedSample, isShareMode]);
 
-  const displayPlan = sample?.plan ?? sharedData?.weeklyPlan ?? weeklyPlan;
+  const displayPlan = sample ? sample.plan : sharedData?.weeklyPlan ?? weeklyPlan;
   const displayAgeLabel = sharedData?.ageLabel || (effectiveAgeGroup ? AGE_GROUP_LABELS[effectiveAgeGroup] : '');
 
   const todayDay = useMemo((): DayOfWeek => {
@@ -416,7 +418,7 @@ function RecipeExperience({ sharedData, sample }: {
     }
   }, [babies.length, effectiveAgeGroup, generatePlan, isInfantFeeding, isSampleMode, isShareMode, settings.babyAge, weeklyPlan]);
 
-  if (!displayPlan && !isShareMode && !isInfantFeeding && effectiveAgeGroup) {
+  if (!displayPlan && !isShareMode && !isInfantFeeding && !is6to8m && effectiveAgeGroup) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 flex items-center justify-center">
         <div className="text-center">
@@ -511,7 +513,7 @@ function RecipeExperience({ sharedData, sample }: {
     );
   };
 
-  const canExport = Boolean(displayPlan && !isInfantFeeding && (isSampleMode || isSharedSample || !is6to8m));
+  const canExport = Boolean(displayPlan && !isInfantFeeding && (isSharedSample || !is6to8m));
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 py-8 px-4">
@@ -550,7 +552,7 @@ function RecipeExperience({ sharedData, sample }: {
                 <span className="whitespace-nowrap">11个月 家庭饮食过渡期 营养科学指南</span>
               ) : (
                 <span className="whitespace-nowrap">
-                  {isSampleMode ? '宝宝今天吃什么？' : currentBaby
+                  {isSampleMode ? (is6to8m ? '宝宝辅食添加计划' : '宝宝今天吃什么？') : currentBaby
                     ? `${currentBaby.nickname || '宝宝'} 今天吃什么？`
                     : babyName
                     ? `${babyName} 今天吃什么？`
@@ -616,7 +618,9 @@ function RecipeExperience({ sharedData, sample }: {
                 {Object.entries(AGE_GROUP_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <p className="text-sm text-gray-600">建档后可按宝宝的月龄、过敏和偏好排餐。</p>
+            <p className="text-sm text-gray-600">
+              {is6to8m ? '建档后可按宝宝的实际月龄查看辅食计划，并记录已尝试的食材。' : '建档后可按宝宝的月龄、过敏和偏好排餐。'}
+            </p>
           </section>
         )}
 
@@ -738,17 +742,31 @@ function RecipeExperience({ sharedData, sample }: {
         )}
 
         {/* 6-8 月龄：辅食添加参考计划 */}
-        {!isSampleMode && !isShareMode && is6to8m && !isInfantFeeding && (
+        {!isShareMode && is6to8m && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             className="mb-6 bg-white rounded-2xl shadow-lg p-6"
           >
-            <div className="flex items-center gap-2 mb-6">
-              <span className="text-2xl">📋</span>
-              <h2 className="text-xl font-semibold text-gray-800">{feedingMonth}个月辅食添加计划</h2>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-xl font-semibold text-gray-800">
+                <span className="text-2xl" aria-hidden="true">📋</span>
+                {templateMonth}个月辅食添加计划
+              </h2>
+              {isSampleMode && (
+                <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                  查看月龄
+                  <select
+                    value={sampleFeedingMonth}
+                    onChange={(event) => setSampleFeedingMonth(Number(event.currentTarget.value) as 6 | 7 | 8)}
+                    className="rounded-lg border border-purple-200 bg-white px-2 py-1.5 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-700"
+                  >
+                    {[6, 7, 8].map((month) => <option key={month} value={month}>{month}个月</option>)}
+                  </select>
+                </label>
+              )}
             </div>
-            <ComplementaryFeedingPlan month={feedingMonth} />
+            <ComplementaryFeedingPlan key={templateMonth} month={templateMonth} />
           </motion.div>
         )}
 
@@ -762,7 +780,7 @@ function RecipeExperience({ sharedData, sample }: {
          )}
 
         {/* 今日推荐（非 6-8m 且非婴儿喂养期） */}
-        {displayPlan && (isSampleMode || isShareMode || !is6to8m) && !isInfantFeeding && (
+        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -929,7 +947,7 @@ function RecipeExperience({ sharedData, sample }: {
         )}
 
         {/* 本周推荐 */}
-        {displayPlan && (isSampleMode || isShareMode || !is6to8m) && !isInfantFeeding && (
+        {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -1151,7 +1169,7 @@ function RecipeExperience({ sharedData, sample }: {
 
         {/* 下载选择弹窗 */}
         <Modal
-          isOpen={showDownloadModal}
+          isOpen={canExport && showDownloadModal}
           onClose={() => setShowDownloadModal(false)}
           title={isSampleMode || isSharedSample ? '下载示例食谱' : '选择下载内容'}
         >
