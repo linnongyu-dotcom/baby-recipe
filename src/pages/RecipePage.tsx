@@ -1,7 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Settings, Download, ChevronDown, Loader2, Share2, User, BookOpen, MoreHorizontal, Eye } from 'lucide-react';
+import { Settings, Download, ChevronDown, Loader2, User, BookOpen, MoreHorizontal, Eye } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
@@ -15,7 +15,7 @@ import { MilkKnowledge } from '@/components/baby/MilkKnowledge';
 import { DAYS_OF_WEEK, DAY_LABELS, DayOfWeek, AGE_GROUP_LABELS, AgeGroup, FoodRecord, MealType } from '@/types';
 import { calcAge, getMealLabels, getMealIcons } from '@/utils/babyProfile';
 import { downloadRecipePDF } from '@/utils/pdfGenerator';
-import { encodeShareData, decodeShareData } from '@/utils/shareUtils';
+import { decodeShareData } from '@/utils/shareUtils';
 import { analyzeDayNutrition, analyzeWeekNutrition, generateSnacks, getMilkTip } from '@/utils/nutritionEngine';
 import { BRAND, BRAND_ASSETS, setPageTitle } from '@/config/brand';
 import { weeklyPlanNeedsLunchRepair } from '@/utils/recipeGenerator';
@@ -266,7 +266,6 @@ function RecipeExperience({ sharedData, sample }: {
 
   const [showNutritionGuide, setShowNutritionGuide] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
   const [showWeeklyPlan, setShowWeeklyPlan] = useState(false);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -424,19 +423,6 @@ function RecipeExperience({ sharedData, sample }: {
     );
   }
 
-  const handleShare = async () => {
-    if (!displayPlan || !effectiveAgeGroup) return;
-    const encoded = encodeShareData(displayPlan, displayAgeLabel, effectiveAgeGroup, isSampleMode || isSharedSample);
-    const url = `${window.location.origin}/recipe?share=${encoded}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2000);
-    } catch {
-      prompt('复制以下链接分享给家人：', url);
-    }
-  };
-
   const handleDownload = async (targetDay?: DayOfWeek | null) => {
     if (!displayPlan) return;
     setShowDownloadModal(false);
@@ -522,7 +508,6 @@ function RecipeExperience({ sharedData, sample }: {
   };
 
   const canExport = Boolean(displayPlan && !isInfantFeeding && (isSampleMode || isSharedSample || !is6to8m));
-  const canShare = canExport && Boolean(effectiveAgeGroup) && !isShareMode;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-100 via-purple-50 to-pink-50 py-8 px-4">
@@ -627,24 +612,16 @@ function RecipeExperience({ sharedData, sample }: {
                 {Object.entries(AGE_GROUP_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <p className="text-sm text-gray-600">可换菜、加菜、删菜和收藏。建档后可按宝宝的月龄、过敏和偏好排餐。</p>
+            <p className="text-sm text-gray-600">建档后可按宝宝的月龄、过敏和偏好排餐。</p>
           </section>
         )}
 
-        {(canExport || canShare) && (
-          <div role="group" aria-label="导出食谱" className="mb-5 flex flex-wrap items-center gap-2">
-            {canExport && (
-              <Button onClick={() => setShowDownloadModal(true)} disabled={downloading} variant="outline" size="sm" className="gap-1.5 bg-white text-purple-800">
-                <Download className="h-4 w-4" aria-hidden="true" />
-                {downloading ? '正在生成 PDF…' : '下载 PDF'}
-              </Button>
-            )}
-            {canShare && (
-              <Button onClick={handleShare} variant="outline" size="sm" className="gap-1.5 bg-white text-purple-800">
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-                {shareCopied ? '链接已复制' : '分享食谱'}
-              </Button>
-            )}
+        {canExport && (
+          <div className="mb-5">
+            <Button onClick={() => setShowDownloadModal(true)} disabled={downloading} variant="outline" size="sm" className="gap-1.5 bg-white text-purple-800">
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {downloading ? '正在生成 PDF…' : '下载食谱'}
+            </Button>
           </div>
         )}
 
