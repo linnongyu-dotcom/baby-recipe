@@ -15,8 +15,8 @@ function createSampleMenu(age: AgeGroup) {
   return { age, settings, plan, initialPlan: plan };
 }
 
-export function useSampleMenu() {
-  const [menu, setMenu] = useState(() => createSampleMenu(DEFAULT_AGE));
+export function useSampleMenu(initialAge: AgeGroup = DEFAULT_AGE) {
+  const [menu, setMenu] = useState(() => createSampleMenu(initialAge));
   const [changeMessage, setChangeMessage] = useState<{ day: DayOfWeek; text: string } | null>(null);
   const exposureTracked = useRef(false);
   const { age, settings, plan } = menu;
@@ -25,9 +25,9 @@ export function useSampleMenu() {
   useEffect(() => {
     if (!exposureTracked.current) {
       exposureTracked.current = true;
-      track('sample_menu_viewed', { age_group: DEFAULT_AGE });
+      track('sample_menu_viewed', { age_group: initialAge });
     }
-  }, []);
+  }, [initialAge]);
 
   function changeAge(nextAge: AgeGroup) {
     if (nextAge === age) return;

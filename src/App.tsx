@@ -7,6 +7,15 @@ import { useStore } from '@/store/useStore';
 import { MyRecipesPage, NewUserRecipePage, UserRecipeDetailPage, UserRecipeFormPage } from '@/pages/MyRecipesPage';
 import { initializeSync } from '@/services/syncCoordinator';
 import { DataConflictDialog } from '@/components/auth/DataConflictDialog';
+import { setPageTitle } from '@/config/brand';
+import { PublicFoodPage } from '@/seo/PublicFoodPage';
+import { FOOD_PAGE_IDS, FOOD_PAGES } from '@/seo/site';
+import type { FoodPageId } from '@/seo/site';
+
+function FoodGuideRoute({ id }: { id: FoodPageId }) {
+  useEffect(() => setPageTitle(FOOD_PAGES[id].title), [id]);
+  return <PublicFoodPage id={id} />;
+}
 
 export default function App() {
   useEffect(() => {
@@ -20,6 +29,9 @@ export default function App() {
         <Route path="/" element={<HomeRoute />} />
         <Route path="/recipe" element={<RecipePage />} />
         <Route path="/recipe/sample" element={<SampleRecipePage />} />
+        {FOOD_PAGE_IDS.map((id) => (
+          <Route key={id} path={FOOD_PAGES[id].path} element={<FoodGuideRoute id={id} />} />
+        ))}
         <Route path="/setup" element={<SetupPage />} />
         <Route path="/baby-profile" element={<BabyProfilePage />} />
         <Route path="/my-recipes" element={<MyRecipesPage />} />

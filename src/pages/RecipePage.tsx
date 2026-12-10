@@ -22,6 +22,7 @@ import { weeklyPlanNeedsLunchRepair } from '@/utils/recipeGenerator';
 import { getSafetyNoticeKey, hasReadSafetyNotice, markSafetyNoticeRead } from '@/utils/safetyNotice';
 import { useSampleMenu } from '@/hooks/useSampleMenu';
 import { track } from '@/services/analytics';
+import { FoodGuideLinks } from '@/seo/FoodGuideLinks';
 
 const MEALS: MealType[] = ['breakfast', 'lunch', 'dinner'];
 
@@ -251,7 +252,10 @@ export function RecipePage() {
 }
 
 export function SampleRecipePage() {
-  const sample = useSampleMenu();
+  const [searchParams] = useSearchParams();
+  const age = searchParams.get('age');
+  const initialAge = age && Object.prototype.hasOwnProperty.call(AGE_GROUP_LABELS, age) ? age as AgeGroup : undefined;
+  const sample = useSampleMenu(initialAge);
   return <RecipeExperience sharedData={null} sample={sample} />;
 }
 
@@ -1121,6 +1125,12 @@ function RecipeExperience({ sharedData, sample }: {
               )}
             </AnimatePresence>
           </motion.div>
+        )}
+
+        {isSampleMode && (
+          <div className="mt-6 rounded-xl border border-purple-100 bg-white/70 px-4 py-3">
+            <FoodGuideLinks />
+          </div>
         )}
 
         {/* 底部提示 */}
