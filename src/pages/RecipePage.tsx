@@ -20,7 +20,7 @@ import { analyzeDayNutrition, analyzeWeekNutrition, generateSnacks, getMilkTip }
 import { BRAND, BRAND_ASSETS, setPageTitle } from '@/config/brand';
 import { weeklyPlanNeedsLunchRepair } from '@/utils/recipeGenerator';
 import { getSafetyNoticeKey, hasReadSafetyNotice, markSafetyNoticeRead } from '@/utils/safetyNotice';
-import { useSampleMenu } from '@/hooks/useSampleMenu';
+import { parseSampleAge, useSampleMenu } from '@/hooks/useSampleMenu';
 import { track } from '@/services/analytics';
 import { FoodGuideLinks } from '@/seo/FoodGuideLinks';
 
@@ -252,11 +252,17 @@ export function RecipePage() {
 }
 
 export function SampleRecipePage() {
-  const [searchParams] = useSearchParams();
-  const age = searchParams.get('age');
-  const initialAge = age && Object.prototype.hasOwnProperty.call(AGE_GROUP_LABELS, age) ? age as AgeGroup : undefined;
-  const sample = useSampleMenu(initialAge);
-  return <RecipeExperience sharedData={null} sample={sample} />;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sample = useSampleMenu(parseSampleAge(searchParams.get('age')));
+
+  function changeAge(age: AgeGroup) {
+    sample.changeAge(age);
+    const params = new URLSearchParams(searchParams);
+    params.set('age', age);
+    setSearchParams(params, { replace: true });
+  }
+
+  return <RecipeExperience sharedData={null} sample={{ ...sample, changeAge }} />;
 }
 
 function RecipeExperience({ sharedData, sample }: {
@@ -264,19 +270,25 @@ function RecipeExperience({ sharedData, sample }: {
   sample?: ReturnType<typeof useSampleMenu>;
 }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const sampleDay = sample && DAYS_OF_WEEK.find((day) => day === searchParams.get('day'));
   const store = useStore();
   const { weeklyPlan, settings, babyName, babies, currentBabyId, regenerateMeal, regenerateDish, removeDish, swapMeals, setCustomMeal, addDish,
     foodRecords, feedingMonth, addFoodRecord, setFeedingMonth, generatePlan } = store;
 
   const [showNutritionGuide, setShowNutritionGuide] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [showWeeklyPlan, setShowWeeklyPlan] = useState(false);
+  const [showWeeklyPlan, setShowWeeklyPlan] = useState(Boolean(sampleDay));
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showSafetyNotice, setShowSafetyNotice] = useState(false);
   const [sampleFeedingMonth, setSampleFeedingMonth] = useState<6 | 7 | 8>(6);
-  const [expandedWeekDays, setExpandedWeekDays] = useState<Set<DayOfWeek>>(new Set());
+  const [expandedWeekDays, setExpandedWeekDays] = useState<Set<DayOfWeek>>(() => new Set(sampleDay ? [sampleDay] : []));
   const lunchRepairState = useRef<{ signature: string; attempts: number }>({ signature: '', attempts: 0 });
+
+  useEffect(() => {
+    if (sampleDay) document.getElementById('sample-week')?.scrollIntoView();
+  }, [sampleDay]);
 
   // 从宝宝档案计算年龄
   const isSampleMode = Boolean(sample);
@@ -470,7 +482,7 @@ function RecipeExperience({ sharedData, sample }: {
   const renderMeals = (day: DayOfWeek) => {
     const dayPlan = displayPlan[day];
     const meals = sample
-      ? MEALS.filter((meal) => sample.initialPlan[day][meal].dishes.length > 0)
+      ? sample.availableMeals(day)
       : isTwoMeal ? MEALS.filter((meal) => meal === 'breakfast' || (
         meal === 'lunch' && showSecondMealFor9m && dayPlan.lunch.dishes.length > 0
       )) : MEALS;
@@ -496,8 +508,8 @@ function RecipeExperience({ sharedData, sample }: {
               onRefresh={() => sample ? sample.changeMeal(day, mealType) : regenerateMeal(day, mealType)}
               onReplaceDish={(index) => sample ? sample.changeMeal(day, mealType, index) : regenerateDish(day, mealType, index)}
               onRemoveDish={(index) => sample ? sample.removeDish(day, mealType, index) : removeDish(day, mealType, index)}
-              onAddDish={(recipe) => sample ? sample.addDish(day, mealType, recipe) : addDish(day, mealType, recipe)}
-              onInspiration={(recipe) => sample ? sample.addDish(day, mealType, recipe) : (
+              onAddDish={(recipe) => sample ? sample.arrangeDish(day, mealType, recipe) : addDish(day, mealType, recipe)}
+              onInspiration={(recipe) => sample ? sample.arrangeDish(day, mealType, recipe) : (
                 setCustomMeal(day, mealType, { dishes: [...dayPlan[mealType].dishes, recipe] })
               )}
               onViewRecipe={sample ? () => track('sample_recipe_viewed', { age_group: sample.age, meal_type: mealType }) : undefined}
@@ -587,7 +599,7 @@ function RecipeExperience({ sharedData, sample }: {
               </Button>
             )}
             {!isShareMode && (
-              <Button onClick={() => navigate('/my-recipes')} variant="outline" size="sm" className="gap-1 whitespace-nowrap">
+              <Button onClick={() => navigate(sample ? `/my-recipes?sampleAge=${sample.age}` : '/my-recipes')} variant="outline" size="sm" className="gap-1 whitespace-nowrap">
                 <BookOpen className="w-4 h-4" aria-hidden="true" />
                 我的食谱
               </Button>
@@ -949,6 +961,7 @@ function RecipeExperience({ sharedData, sample }: {
         {/* 本周推荐 */}
         {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
           <motion.div
+            id={sample ? 'sample-week' : undefined}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.1 }}
