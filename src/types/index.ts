@@ -424,6 +424,7 @@ export type FoodObservation = 'good' | 'disliked' | 'abnormal';
 
 // 单条食材记录
 export interface FoodRecord {
+  babyId?: string | null;
   name: string;
   category: FoodIntroCategory;
   status: FoodStatus;

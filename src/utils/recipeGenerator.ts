@@ -32,7 +32,13 @@ import {
   validateMealForContext,
 } from './mealValidator';
 import { validateDayPlan } from './dayPlanValidator';
-import { getRecipeCookingForm, getRecipeFamily } from './recipeFamily';
+import { getOtherMealDishes, getRecipeCookingForm, getRecipeFamily, isSameRecipe } from './recipeFamily';
+import { countAcceptedFoods, getUnsuitableFoodsInRecipe, type RecipeSettings } from './foodRecordPreferences';
+
+const acceptedFoodWeight = Symbol('acceptedFoodWeight');
+type RecipeCandidate = Recipe & { [acceptedFoodWeight]?: number };
+const getAcceptedFoodWeight = (recipe: RecipeCandidate) => recipe[acceptedFoodWeight] ?? 1;
+type RecipePool = Record<DishType, Recipe[]>;
 
 // ============================================================
 // 主入口：生成一周食谱
@@ -64,7 +70,7 @@ export function createSeededRandom(seed: string | number): RandomSource {
 let currentRandom: RandomSource = () => Math.random();
 
 export function generateWeeklyPlan(
-  settings: UserSettings,
+  settings: RecipeSettings,
   customRecipesOrOptions: Recipe[] | GenerateWeeklyPlanOptions = [],
   options: GenerateWeeklyPlanOptions = {},
 ): WeeklyPlan {
@@ -80,7 +86,7 @@ export function generateWeeklyPlan(
   }
 }
 
-function generateWeeklyPlanInternal(settings: UserSettings, customRecipes: Recipe[]): WeeklyPlan {
+function generateWeeklyPlanInternal(settings: RecipeSettings, customRecipes: Recipe[]): WeeklyPlan {
   const availableRecipes = filterRecipes(settings, customRecipes);
   const weekUsedIds = new Set<string>();
   const plan = {} as WeeklyPlan;
@@ -284,6 +290,11 @@ function generateWeeklyPlanInternal(settings: UserSettings, customRecipes: Recip
     }
   }
 
+  if (settings.babyAge) {
+    for (const day of DAYS_OF_WEEK) {
+      repairRepeatedDailyRecipes(plan[day], availableRecipes, settings.babyAge, weekUsedIds);
+    }
+  }
   return plan;
 }
 
@@ -331,8 +342,8 @@ function trimWeeklyDishCount(plan: WeeklyPlan, babyAge: AgeGroup | null): void {
 // 食谱过滤
 // ============================================================
 
-function filterRecipes(settings: UserSettings, customRecipes: Recipe[] = []): Record<DishType, Recipe[]> {
-  const { babyAge, allergies, dislikes, likes } = settings;
+function filterRecipes(settings: RecipeSettings, customRecipes: Recipe[] = []): Record<DishType, Recipe[]> {
+  const { babyAge, allergies, dislikes, likes, acceptedFoods = [], unsuitableFoods = [] } = settings;
   if (!babyAge) return { staple: [], meat: [], vegetable: [], soup: [], egg: [], dessert: [] };
 
   let filtered = recipes.filter(recipe => recipe.ageGroups.includes(babyAge));
@@ -358,6 +369,7 @@ function filterRecipes(settings: UserSettings, customRecipes: Recipe[] = []): Re
   // 降权不喜欢
   const weighted: { recipe: Recipe; weight: number }[] = [];
   for (const recipe of filtered) {
+    if (unsuitableFoods.length && getUnsuitableFoodsInRecipe(recipe, unsuitableFoods).length) continue;
     let weight = 1;
     if (dislikes.length > 0) {
       const hasDisliked = recipe.ingredients.some(ing =>
@@ -373,7 +385,11 @@ function filterRecipes(settings: UserSettings, customRecipes: Recipe[] = []): Re
       );
       if (hasLiked) weight *= 2;
     }
-    weighted.push({ recipe, weight });
+    const accepted = acceptedFoods.length ? countAcceptedFoods(recipe, acceptedFoods) : 0;
+    const candidate: RecipeCandidate = accepted
+      ? { ...recipe, [acceptedFoodWeight]: 1 + Math.min(accepted, 3) }
+      : recipe;
+    weighted.push({ recipe: candidate, weight });
   }
 
   // 按菜品类型分组
@@ -409,7 +425,7 @@ function createDayPlan(
   if (is6to8m(age)) {
     const breakfast = createSimpleBabyMeal(availableRecipes, weekUsedIds);
     const lunch = currentRandom() < 0.5
-      ? createSimpleBabyMeal(availableRecipes, weekUsedIds)
+      ? createSimpleBabyMeal(excludeDayRecipes(availableRecipes, breakfast.dishes), weekUsedIds)
       : { dishes: [] };
     const dinner: MealPlan = { dishes: [] };
     return { breakfast, lunch, dinner };
@@ -418,7 +434,7 @@ function createDayPlan(
   // 9-11 月龄：复合主食模式（原有逻辑）
   if (is9to11m(age)) {
     const breakfast = createCompositeMeal(availableRecipes, weekUsedIds, 'breakfast');
-    const lunch = createCompositeMeal(availableRecipes, weekUsedIds, 'lunch');
+    const lunch = createCompositeMeal(excludeDayRecipes(availableRecipes, breakfast.dishes), weekUsedIds, 'lunch');
     const dinner: MealPlan = { dishes: [] };
     return { breakfast, lunch, dinner };
   }
@@ -432,8 +448,10 @@ function createDayPlan(
   const usedProteinTypes = new Set<string>();
 
   const lunch = createLunchPlan(availableRecipes, weekUsedIds, age, dayUsedStapleNames, usedProteinTypes, priorLunchProteins);
-  const dinner = createDinnerPlan(availableRecipes, weekUsedIds, age, dayUsedStapleNames, lunch, usedProteinTypes);
-  const breakfast = createBreakfastPlan(availableRecipes, weekUsedIds, age, dayUsedStapleNames, usedProteinTypes);
+  const dinnerPool = excludeDayRecipes(availableRecipes, lunch.dishes);
+  const dinner = createDinnerPlan(dinnerPool, weekUsedIds, age, dayUsedStapleNames, lunch, usedProteinTypes);
+  const breakfastPool = excludeDayRecipes(dinnerPool, dinner.dishes);
+  const breakfast = createBreakfastPlan(breakfastPool, weekUsedIds, age, dayUsedStapleNames, usedProteinTypes);
 
   return { breakfast, lunch, dinner };
 }
@@ -1559,8 +1577,71 @@ function ensureWeeklyCoverage(
 
 function pickWeightedRecipe(filteredList: Recipe[]): Recipe | null {
   if (filteredList.length === 0) return null;
+  if (filteredList.some(recipe => getAcceptedFoodWeight(recipe) > 1)) {
+    const total = filteredList.reduce((sum, recipe) => sum + getAcceptedFoodWeight(recipe), 0);
+    let choice = currentRandom() * total;
+    for (const recipe of filteredList) {
+      choice -= getAcceptedFoodWeight(recipe);
+      if (choice < 0) return recipe;
+    }
+    return filteredList[filteredList.length - 1];
+  }
   const shuffled = [...filteredList].sort(() => currentRandom() - 0.5);
   return shuffled[0];
+}
+
+function excludeDayRecipes(pool: RecipePool, occupied: Recipe[]): RecipePool {
+  if (!occupied.length) return pool;
+  const available = { ...pool };
+  for (const type of Object.keys(available) as DishType[]) {
+    available[type] = pool[type].filter(recipe => !occupied.some(dish => isSameRecipe(recipe, dish)));
+  }
+  return available;
+}
+
+/** Repair repeats introduced by the weekly coverage and meal completion passes. */
+function repairRepeatedDailyRecipes(day: DayPlan, pool: RecipePool, age: AgeGroup, weekUsedIds: Set<string>): void {
+  const order: MealType[] = isAge12Plus(age) ? ['lunch', 'dinner', 'breakfast'] : ['breakfast', 'lunch'];
+  const kept: Recipe[] = [];
+  for (const mealType of order) {
+    const remaining: Recipe[] = [];
+    const repeated: { dish: Recipe; index: number }[] = [];
+    day[mealType].dishes.forEach((dish, index) => {
+      if ([...kept, ...remaining].some(other => isSameRecipe(dish, other))) {
+        repeated.push({ dish, index });
+      } else {
+        remaining.push(dish);
+      }
+    });
+    if (!repeated.length) {
+      kept.push(...remaining);
+      continue;
+    }
+
+    const occupied = getOtherMealDishes(day, mealType);
+    const available = excludeDayRecipes(pool, occupied);
+    for (const { dish, index } of repeated) {
+      const candidates = [...available[dish.dishType]];
+      if (mealType === 'breakfast' && dish.dishType === 'meat') candidates.push(...available.egg);
+      const suitable = candidates.filter(candidate =>
+        getMealSuitable(candidate).includes(mealType)
+        && !remaining.some(other => isSameRecipe(candidate, other))
+        && validateMealForContext([...remaining, candidate], age, mealType, day).valid,
+      );
+      const replacement = pickWeightedRecipe(suitable.filter(candidate => !weekUsedIds.has(candidate.id)))
+        || pickWeightedRecipe(suitable);
+      if (replacement) {
+        remaining.splice(index, 0, replacement);
+        weekUsedIds.add(replacement.id);
+      }
+    }
+    const meal = validateMealForContext(remaining, age, mealType, day).valid
+      ? { dishes: remaining }
+      : regenerateMealFromPool(available, age, weekUsedIds, mealType, day) ?? { dishes: remaining };
+    day[mealType] = meal;
+    meal.dishes.forEach(dish => weekUsedIds.add(dish.id));
+    kept.push(...meal.dishes);
+  }
 }
 
 function containsBeef(recipe: Recipe): boolean {
@@ -1868,7 +1949,7 @@ export function enforceDinnerRules(
 // ============================================================
 
 export function findRecipesByIngredients(
-  settings: UserSettings,
+  settings: RecipeSettings,
   customRecipes: Recipe[],
   ingredientNames: string[]
 ): Recipe[] {
@@ -1888,11 +1969,13 @@ export function findRecipesByIngredients(
     ).length;
     return { recipe: r, score: matchCount };
   });
-  return scored.filter(s => s.score > 0).sort((a, b) => b.score - a.score).map(s => s.recipe);
+  return scored.filter(s => s.score > 0)
+    .sort((a, b) => b.score - a.score || getAcceptedFoodWeight(b.recipe) - getAcceptedFoodWeight(a.recipe))
+    .map(s => s.recipe);
 }
 
 export function regenerateDish(
-  settings: UserSettings,
+  settings: RecipeSettings,
   customRecipes: Recipe[],
   usedRecipes: Recipe[],
   dishType: DishType
@@ -1904,7 +1987,7 @@ export function regenerateDish(
 }
 
 export function regenerateMeal(
-  settings: UserSettings,
+  settings: RecipeSettings,
   customRecipes: Recipe[],
   usedRecipes: Recipe[],
   mealType: MealType,
@@ -1912,18 +1995,39 @@ export function regenerateMeal(
   otherLunchProteins: Recipe[] = [],
 ): MealPlan {
   const age = settings.babyAge!;
+  const available = excludeDayRecipes(filterRecipes(settings, customRecipes), getOtherMealDishes(mealContext, mealType));
+  const regenerated = regenerateMealFromPool(
+    available, age, new Set(usedRecipes.map(recipe => recipe.id)), mealType, mealContext, otherLunchProteins,
+  );
+  if (regenerated) return regenerated;
+
+  // If no compatible replacement exists, avoid adding dishes from the excluded pool.
+  const existing = mealContext?.[mealType];
+  const unsuitableFoods = settings.unsuitableFoods ?? [];
+  if (existing && unsuitableFoods.length) {
+    const suitableDishes = existing.dishes.filter(dish => !getUnsuitableFoodsInRecipe(dish, unsuitableFoods).length);
+    if (suitableDishes.length < existing.dishes.length) return { dishes: suitableDishes };
+  }
+  if (existing && validateMealForContext(existing.dishes, age, mealType, mealContext).valid) return { dishes: [...existing.dishes] };
+  throw new Error(`无法生成符合${mealType}上下文规则的安全餐单`);
+}
+
+function regenerateMealFromPool(
+  availableRecipes: RecipePool,
+  age: AgeGroup,
+  originalUsedIds: Set<string>,
+  mealType: MealType,
+  mealContext?: Partial<DayPlan>,
+  otherLunchProteins: Recipe[] = [],
+): MealPlan | null {
   if (is6to8m(age)) {
-    const availableRecipes = filterRecipes(settings, customRecipes);
-    const usedIds = new Set(usedRecipes.map(r => r.id));
-    return createSimpleBabyMeal(availableRecipes, usedIds);
+    return createSimpleBabyMeal(availableRecipes, new Set(originalUsedIds));
   }
 
-  const availableRecipes = filterRecipes(settings, customRecipes);
-  const originalUsedIds = new Set(usedRecipes.map(r => r.id));
   const dayUsedStapleNames = new Set<string>();
 
   if (is9to11m(age)) {
-    return createCompositeMeal(availableRecipes, originalUsedIds, mealType);
+    return createCompositeMeal(availableRecipes, new Set(originalUsedIds), mealType);
   }
 
   // 1岁以上：有限重试。每次使用独立 usedIds，失败候选不会污染下一轮。
@@ -1957,9 +2061,9 @@ export function regenerateMeal(
       break;
     }
     const context: DayPlan = {
-    breakfast: mealType === 'breakfast' ? regenerated : mealContext?.breakfast || { dishes: [] },
-    lunch: mealType === 'lunch' ? regenerated : mealContext?.lunch || { dishes: [] },
-    dinner: mealType === 'dinner' ? regenerated : mealContext?.dinner || { dishes: [] },
+      breakfast: mealType === 'breakfast' ? regenerated : { dishes: [...(mealContext?.breakfast?.dishes ?? [])] },
+      lunch: mealType === 'lunch' ? regenerated : { dishes: [...(mealContext?.lunch?.dishes ?? [])] },
+      dinner: mealType === 'dinner' ? regenerated : { dishes: [...(mealContext?.dinner?.dishes ?? [])] },
     };
     enforceVegetableDiversityRules(context, availableRecipes, age, usedIds);
     const hasLightProtein = [...availableRecipes.meat, ...availableRecipes.egg, ...availableRecipes.vegetable].some(isLightDinnerProtein);
@@ -1967,19 +2071,18 @@ export function regenerateMeal(
     // after the weekly red-meat target is met. Treating the mere existence of a
     // red-meat recipe as a hard validation requirement rejected every rotated
     // lunch and made refresh silently fall back to the meal already on screen.
-    if (validateMealForContext(context[mealType].dishes, age, mealType, context, { hasLightProtein }).valid) {
+    const dishes = context[mealType].dishes;
+    if (!dishes.some((dish, index) => dishes.slice(0, index).some(other => isSameRecipe(dish, other)))
+      && validateMealForContext(dishes, age, mealType, mealContext, { hasLightProtein }).valid) {
       return context[mealType];
     }
   }
-  // 明确安全兜底：沿用当前已验证的餐，而不是把失败的随机候选写回 store。
-  const existing = mealContext?.[mealType];
-  if (existing && validateMealForContext(existing.dishes, age, mealType, mealContext).valid) return { dishes: [...existing.dishes] };
-  throw new Error(`无法生成符合${mealType}上下文规则的安全餐单`);
+  return null;
 }
 
 /** 尝试单菜替换；只有临时整餐通过统一上下文校验才返回，否则安全重生成整餐。 */
 export function replaceDishInMeal(
-  settings: UserSettings,
+  settings: RecipeSettings,
   customRecipes: Recipe[],
   usedRecipes: Recipe[],
   mealType: MealType,
@@ -1989,17 +2092,25 @@ export function replaceDishInMeal(
 ): MealPlan {
   const target = meal.dishes[dishIndex];
   if (!target || !settings.babyAge) return meal;
-  const available = filterRecipes(settings, customRecipes);
+  const unsuitableFoods = settings.unsuitableFoods ?? [];
+  const occupied = getOtherMealDishes(dayContext, mealType);
+  const available = excludeDayRecipes(filterRecipes(settings, customRecipes), [
+    ...occupied,
+    ...meal.dishes,
+  ]);
   const usedIds = new Set(usedRecipes.map(r => r.id));
   const pool = available[target.dishType];
   // 两组候选各自打乱顺序，避免"换一道"每次都命中固定顺序里的第一个、在两个菜之间来回切换
-  const unused = pool.filter(r => !usedIds.has(r.id)).sort(() => currentRandom() - 0.5);
-  const used = pool.filter(r => usedIds.has(r.id)).sort(() => currentRandom() - 0.5);
+  const orderCandidates = (candidates: Recipe[]) => candidates.sort(() => currentRandom() - 0.5)
+    .sort((a, b) => getAcceptedFoodWeight(b) - getAcceptedFoodWeight(a));
+  const unused = orderCandidates(pool.filter(r => !usedIds.has(r.id)));
+  const used = orderCandidates(pool.filter(r => usedIds.has(r.id)));
   const seen = new Set<string>();
   for (const candidate of [...unused, ...used]) {
-    if (seen.has(candidate.id) || candidate.id === target.id) continue;
+    if (seen.has(candidate.id)) continue;
     seen.add(candidate.id);
     const dishes = meal.dishes.map((dish, index) => index === dishIndex ? candidate : dish);
+    if (unsuitableFoods.length && dishes.some(dish => getUnsuitableFoodsInRecipe(dish, unsuitableFoods).length)) continue;
     const context = { ...dayContext, [mealType]: { dishes } };
     if (validateMealForContext(dishes, settings.babyAge, mealType, context).valid) return { dishes };
   }

@@ -23,6 +23,8 @@ import { getSafetyNoticeKey, hasReadSafetyNotice, markSafetyNoticeRead } from '@
 import { parseSampleAge, useSampleMenu } from '@/hooks/useSampleMenu';
 import { track } from '@/services/analytics';
 import { FoodGuideLinks } from '@/seo/FoodGuideLinks';
+import { getCurrentBabyFoodRecords, getFoodRecordPreferences, getUnsuitableFoodsInRecipe, matchesRecordedFood, matchesRestrictedFood } from '@/utils/foodRecordPreferences';
+import { useRepeatedDishConfirmation } from '@/hooks/useRepeatedDishConfirmation';
 
 const MEALS: MealType[] = ['breakfast', 'lunch', 'dinner'];
 
@@ -273,8 +275,8 @@ function RecipeExperience({ sharedData, sample }: {
   const [searchParams] = useSearchParams();
   const sampleDay = sample && DAYS_OF_WEEK.find((day) => day === searchParams.get('day'));
   const store = useStore();
-  const { weeklyPlan, settings, babyName, babies, currentBabyId, regenerateMeal, regenerateDish, removeDish, swapMeals, setCustomMeal, addDish,
-    foodRecords, feedingMonth, addFoodRecord, setFeedingMonth, generatePlan } = store;
+  const { weeklyPlan, settings, babyName, babies, currentBabyId, regenerateMeal, regenerateDish, removeDish, swapMeals, addDish,
+    foodRecords: allFoodRecords, feedingMonth, addFoodRecord, setFeedingMonth, generatePlan } = store;
 
   const [showNutritionGuide, setShowNutritionGuide] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -282,6 +284,7 @@ function RecipeExperience({ sharedData, sample }: {
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showSafetyNotice, setShowSafetyNotice] = useState(false);
+  const { confirmRepeatedDish, repeatedDishPrompt } = useRepeatedDishConfirmation();
   const [sampleFeedingMonth, setSampleFeedingMonth] = useState<6 | 7 | 8>(6);
   const [expandedWeekDays, setExpandedWeekDays] = useState<Set<DayOfWeek>>(() => new Set(sampleDay ? [sampleDay] : []));
   const lunchRepairState = useRef<{ signature: string; attempts: number }>({ signature: '', attempts: 0 });
@@ -323,14 +326,13 @@ function RecipeExperience({ sharedData, sample }: {
   const is10m = is9to11m && babyMonth === 10;
   const is11m = is9to11m && babyMonth === 11;
 
-  // 已接受的食材名称列表（从 foodRecords 中提取）
-  const acceptedFoodNames = useMemo(() => {
-    return foodRecords
-      .filter(r => r.status === 'accepted')
-      .map(r => r.name);
-  }, [foodRecords]);
-
-  const acceptedFoodCount = acceptedFoodNames.length;
+  const isPersonalMenu = !sample && !sharedData;
+  const foodRecords = useMemo(
+    () => isPersonalMenu ? getCurrentBabyFoodRecords({ currentBabyId, foodRecords: allFoodRecords }) : [],
+    [isPersonalMenu, currentBabyId, allFoodRecords],
+  );
+  const { acceptedFoods, unsuitableFoods } = useMemo(() => getFoodRecordPreferences(foodRecords), [foodRecords]);
+  const acceptedFoodCount = acceptedFoods.length;
 
   // 9个月：已添加食材较多时可以显示第二餐
   const showSecondMealFor9m = !is9m || acceptedFoodCount >= 5;
@@ -367,7 +369,20 @@ function RecipeExperience({ sharedData, sample }: {
     }
   }, [currentBaby, babyName, is6to8m, isSampleMode, isSharedSample, isShareMode]);
 
-  const displayPlan = sample ? sample.plan : sharedData?.weeklyPlan ?? weeklyPlan;
+  const fullPlan = sample ? sample.plan : sharedData?.weeklyPlan ?? weeklyPlan;
+  const displayPlan = useMemo(() => {
+    if (!fullPlan || showSecondMealFor9m) return fullPlan;
+    const visiblePlan = { ...fullPlan };
+    for (const day of DAYS_OF_WEEK) {
+      visiblePlan[day] = { ...fullPlan[day], lunch: { dishes: [] } };
+    }
+    return visiblePlan;
+  }, [fullPlan, showSecondMealFor9m]);
+  const unsuitableInSavedPlan = useMemo(() => {
+    if (!displayPlan || !unsuitableFoods.length) return [];
+    const dishes = Object.values(displayPlan).flatMap(day => MEALS.flatMap(meal => day[meal]?.dishes ?? []));
+    return [...new Set(dishes.flatMap(dish => getUnsuitableFoodsInRecipe(dish, unsuitableFoods)))];
+  }, [displayPlan, unsuitableFoods]);
   const displayAgeLabel = sharedData?.ageLabel || (effectiveAgeGroup ? AGE_GROUP_LABELS[effectiveAgeGroup] : '');
 
   const todayDay = useMemo((): DayOfWeek => {
@@ -508,10 +523,12 @@ function RecipeExperience({ sharedData, sample }: {
               onRefresh={() => sample ? sample.changeMeal(day, mealType) : regenerateMeal(day, mealType)}
               onReplaceDish={(index) => sample ? sample.changeMeal(day, mealType, index) : regenerateDish(day, mealType, index)}
               onRemoveDish={(index) => sample ? sample.removeDish(day, mealType, index) : removeDish(day, mealType, index)}
-              onAddDish={(recipe) => sample ? sample.arrangeDish(day, mealType, recipe) : addDish(day, mealType, recipe)}
-              onInspiration={(recipe) => sample ? sample.arrangeDish(day, mealType, recipe) : (
-                setCustomMeal(day, mealType, { dishes: [...dayPlan[mealType].dishes, recipe] })
-              )}
+              onAddDish={async (recipe) => {
+                if (!(await confirmRepeatedDish(dayPlan, mealType, recipe, isUnderOneYear))) return false;
+                if (sample) return sample.arrangeDish(day, mealType, recipe);
+                addDish(day, mealType, recipe);
+                return true;
+              }}
               onViewRecipe={sample ? () => track('sample_recipe_viewed', { age_group: sample.age, meal_type: mealType }) : undefined}
             />
           ))}
@@ -785,11 +802,18 @@ function RecipeExperience({ sharedData, sample }: {
         {/* 宝宝添加记录（6-8 月龄） */}
          {!isSampleMode && !isShareMode && is6to8m && !isInfantFeeding && (
            <FoodTracker
+             key={currentBabyId}
              babyMonth={feedingMonth}
              foodRecords={foodRecords}
              onSaveFood={handleAddFood}
            />
          )}
+
+        {unsuitableInSavedPlan.length > 0 && !is6to8m && !isInfantFeeding && (
+          <p role="status" className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            已保存的餐单含标记为「不适合」的食材（{unsuitableInSavedPlan.join('、')}）。请换掉相应菜品，或重新生成餐单。
+          </p>
+        )}
 
         {/* 今日推荐（非 6-8m 且非婴儿喂养期） */}
         {displayPlan && (isShareMode || !is6to8m) && !isInfantFeeding && (
@@ -823,7 +847,7 @@ function RecipeExperience({ sharedData, sample }: {
             <div className="flex flex-wrap gap-3">
               {(() => {
                 const todayIdx = DAYS_OF_WEEK.indexOf(todayDay);
-                const todaySnacks = generateSnacks(effectiveAgeGroup, todayIdx).items;
+                const todaySnacks = generateSnacks(effectiveAgeGroup, todayIdx, unsuitableFoods).items;
                 return todaySnacks.map((snack, i) => (
                   <span
                     key={i}
@@ -902,13 +926,16 @@ function RecipeExperience({ sharedData, sample }: {
             </p>
             <div className="space-y-3">
               {(() => {
-                const untriedFoods = FOOD_SUGGESTIONS_9M.filter(
-                  f => !acceptedFoodNames.includes(f.name)
+                const triedFoods = foodRecords.filter(record => record.status !== 'untried');
+                const restrictedFoods = [...settings.allergies, ...unsuitableFoods];
+                const untriedFoods = FOOD_SUGGESTIONS_9M.filter(food =>
+                  !triedFoods.some(record => matchesRecordedFood(food.name, record.name))
+                  && !restrictedFoods.some(name => matchesRestrictedFood(food.name, name)),
                 );
                 if (untriedFoods.length === 0) {
                   return (
                     <p className="text-sm text-green-600 bg-green-50 rounded-lg px-4 py-3">
-                      🎉 太棒了！宝宝已经尝试过所有推荐的9月龄食材，继续保持多样化饮食哦~
+                      暂无新的食材建议。
                     </p>
                   );
                 }
@@ -932,6 +959,13 @@ function RecipeExperience({ sharedData, sample }: {
               })()}
             </div>
           </motion.div>
+        )}
+
+        {currentBaby && !isShareMode && !is6to8m && !isInfantFeeding && (is9to11m || foodRecords.length > 0) && (
+          <details className="mb-6 rounded-2xl border border-purple-100 bg-white/70">
+            <summary className="cursor-pointer px-5 py-4 font-medium text-gray-800">辅食尝试记录</summary>
+            <FoodTracker key={currentBabyId} babyMonth={8} foodRecords={foodRecords} onSaveFood={handleAddFood} />
+          </details>
         )}
 
         {/* 今日奶制品建议（不强制安排，仅提示） */}
@@ -1067,7 +1101,7 @@ function RecipeExperience({ sharedData, sample }: {
                                       </div>
                                       <div className="flex flex-wrap gap-2">
                                         {(() => {
-                                          const daySnacks = generateSnacks(effectiveAgeGroup, dayIndex).items;
+                                          const daySnacks = generateSnacks(effectiveAgeGroup, dayIndex, unsuitableFoods).items;
                                           return daySnacks.map((snack, i) => (
                                             <span
                                               key={i}
@@ -1214,6 +1248,7 @@ function RecipeExperience({ sharedData, sample }: {
           </div>
         </Modal>
       </div>
+      {repeatedDishPrompt}
     </div>
   );
 }

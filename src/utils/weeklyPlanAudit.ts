@@ -7,7 +7,7 @@ import {
   isRecipeAgeCompatible,
   isSoupyStaple,
 } from './mealValidator';
-import { getRecipeCookingForm, getRecipeFamily } from './recipeFamily';
+import { getRecipeCookingForm, getRecipeFamily, isSameRecipe } from './recipeFamily';
 
 export type AuditIssueSeverity = 'error' | 'warning';
 
@@ -84,12 +84,14 @@ export function auditWeeklyPlan(plan: WeeklyPlan, context: AuditContext): Weekly
   const familyCounts = new Map<string, number>();
 
   for (const day of DAYS_OF_WEEK) {
-    const dayIds = new Set<string>();
+    const dayDishes: Recipe[] = [];
     for (const mealType of ['breakfast', 'lunch', 'dinner'] as MealType[]) {
       const dishes = plan[day][mealType].dishes;
       for (const recipe of dishes) {
-        if (dayIds.has(recipe.id)) issue(errors, 'MEAL_RECIPE_DUPLICATED', 'error', '同一天出现重复食谱。', { day, mealType, recipeIds: [recipe.id] });
-        dayIds.add(recipe.id);
+        if (dayDishes.some(dish => isSameRecipe(dish, recipe))) {
+          issue(errors, 'MEAL_RECIPE_DUPLICATED', 'error', '同一天出现重复食谱。', { day, mealType, recipeIds: [recipe.id] });
+        }
+        dayDishes.push(recipe);
         if (!isRecipeAgeCompatible(recipe, context.ageGroup).compatible) issue(errors, 'RECIPE_AGE_MISMATCH', 'error', '食谱与年龄不适配。', { day, mealType, recipeIds: [recipe.id] });
         const allergyHits = conflicts(recipe, context.allergies ?? []);
         if (allergyHits.length) issue(errors, 'RECIPE_ALLERGY_CONFLICT', 'error', '食谱命中过敏食材。', { day, mealType, recipeIds: [recipe.id], ingredients: allergyHits });

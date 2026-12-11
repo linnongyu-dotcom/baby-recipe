@@ -16,6 +16,11 @@ assert.equal(Math.random, randomBefore, '确定性生成不得替换全局 Math.
 const report = auditWeeklyPlan(first, { ageGroup: '2-3y', availableRecipes: recipes });
 assert.equal(report.valid, true, report.errors.map(item => item.code).join(','));
 
+const sameName = structuredClone(first);
+const repeatedDish = sameName.monday.breakfast.dishes[0];
+sameName.monday.lunch.dishes.push({ ...repeatedDish, id: 'different-id' });
+assert.ok(auditWeeklyPlan(sameName, { ageGroup: '2-3y' }).errors.some(item => item.code === 'MEAL_RECIPE_DUPLICATED'));
+
 const missingMeat = structuredClone(first);
 missingMeat.monday.lunch.dishes = missingMeat.monday.lunch.dishes.filter(recipe => recipe.dishType !== 'meat');
 assert.ok(auditWeeklyPlan(missingMeat, { ageGroup: '2-3y' }).errors.some(item => item.code === 'LUNCH_MISSING_INDEPENDENT_MEAT'));

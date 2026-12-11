@@ -1,6 +1,7 @@
 import { DayPlan, WeeklyPlan, DAYS_OF_WEEK, AgeGroup, getAgeStage, MILK_RECOMMENDATIONS } from '../types';
 import { lookupFoodCategory, FoodCategory } from './foodDictionary';
 import { getAgeRule } from './ageRules';
+import { matchesRecordedFood } from './foodRecordPreferences';
 
 export interface DailyCoveredItem {
   key: string;
@@ -76,7 +77,7 @@ function anyDayDishCoversAny(dayPlan: DayPlan, cats: FoodCategory[]): boolean {
   );
 }
 
-export function generateSnacks(age: AgeGroup, dayIndex: number = 0): { items: SnackItem[]; coveredKeys: string[] } {
+export function generateSnacks(age: AgeGroup, dayIndex: number = 0, unsuitableFoods: readonly string[] = []): { items: SnackItem[]; coveredKeys: string[] } {
   const fruits: Record<string, { name: string; icon: string }[]> = {
     '6-8m': [{ name: '苹果泥', icon: '🍎' }, { name: '香蕉泥', icon: '🍌' }, { name: '梨泥', icon: '🍐' }, { name: '牛油果泥', icon: '🥑' }],
     '9-11m': [{ name: '香蕉', icon: '🍌' }, { name: '梨', icon: '🍐' }, { name: '苹果', icon: '🍎' }, { name: '牛油果', icon: '🥑' }],
@@ -91,20 +92,23 @@ export function generateSnacks(age: AgeGroup, dayIndex: number = 0): { items: Sn
     '3-5y': [{ name: '酸奶', icon: '🥛' }, { name: '牛奶', icon: '🥛' }, { name: '奶酪', icon: '🧀' }],
   };
 
-  const fruitPool = fruits[age] || fruits['3-5y'];
-  const dairyPool = dairies[age] || [];
+  const isSuitable = (food: { name: string }) => !unsuitableFoods.some(name => matchesRecordedFood(food.name, name));
+  const fruitPool = (fruits[age] || fruits['3-5y']).filter(isSuitable);
+  const dairyPool = (dairies[age] || []).filter(isSuitable);
 
   // 按天变化（用质数哈希保证7天各有不同组合，且同一天稳定不变）
   const fruitSeed = (dayIndex * 17 + 5) % 100;
   const dairySeed = (dayIndex * 13 + 11) % 100;
-  const fruit = fruitPool[fruitSeed % fruitPool.length];
+  const fruit = fruitPool.length > 0 ? fruitPool[fruitSeed % fruitPool.length] : null;
   const dairy = dairyPool.length > 0 ? dairyPool[dairySeed % dairyPool.length] : null;
 
   const items: SnackItem[] = [];
   const coveredKeys: string[] = [];
 
-  items.push({ time: '上午', name: fruit.name, icon: fruit.icon, covers: 'fruit' });
-  coveredKeys.push('fruit');
+  if (fruit) {
+    items.push({ time: '上午', name: fruit.name, icon: fruit.icon, covers: 'fruit' });
+    coveredKeys.push('fruit');
+  }
 
   if (dairy) {
     items.push({ time: '下午', name: dairy.name, icon: dairy.icon, covers: 'dairy' });

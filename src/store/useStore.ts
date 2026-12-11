@@ -6,6 +6,7 @@ import { calcAge, generateBabyId, estimateBirthDateFromAgeGroup } from '../utils
 import { isIndependentLunchMeatDish } from '../utils/mealValidator';
 import { createJSONStorage } from 'zustand/middleware';
 import { identityStorage, migrateLegacyStorage, normalizeStableIds } from '../services/localSpaceService';
+import { assignLegacyFoodRecords, getRecipeSettings } from '../utils/foodRecordPreferences';
 
 export interface AppState {
   // 用户设置
@@ -138,7 +139,7 @@ export const useStore = create<AppState>()(
         if (!effectiveAge) return;
 
         const plan = generateWeeklyPlan(
-          { ...state.settings, babyAge: effectiveAge },
+          { ...getRecipeSettings(state), babyAge: effectiveAge },
           state.customRecipes
         );
         // 同步 settings.babyAge
@@ -167,7 +168,7 @@ export const useStore = create<AppState>()(
         }
 
         const newMeal = regenerateMeal(
-          { ...state.settings, babyAge: effectiveAge },
+          { ...getRecipeSettings(state), babyAge: effectiveAge },
           state.customRecipes,
           usedRecipes,
           mealType,
@@ -208,7 +209,7 @@ export const useStore = create<AppState>()(
         }
 
         const newMeal = replaceDishInMeal(
-          { ...state.settings, babyAge: effectiveAge },
+          { ...getRecipeSettings(state), babyAge: effectiveAge },
           state.customRecipes,
           usedRecipes,
           mealType,
@@ -315,25 +316,31 @@ export const useStore = create<AppState>()(
       }),
 
       addFoodRecord: (record) => set((state) => {
-        const exists = state.foodRecords.find(r => r.name === record.name);
+        if (!state.currentBabyId) return state;
+        const next = { ...record, babyId: state.currentBabyId, name: record.name.trim() };
+        if (!next.name) return state;
+        const matches = (r: FoodRecord) => r.babyId === next.babyId && r.name === next.name;
+        const exists = state.foodRecords.some(matches);
         if (exists) {
           return {
             foodRecords: state.foodRecords.map(r =>
-              r.name === record.name ? record : r
+              matches(r) ? next : r
             ),
           };
         }
-        return { foodRecords: [...state.foodRecords, record] };
+        return { foodRecords: [...state.foodRecords, next] };
       }),
 
       updateFoodRecord: (name, updates) => set((state) => ({
         foodRecords: state.foodRecords.map(r =>
-          r.name === name ? { ...r, ...updates } : r
+          r.babyId === state.currentBabyId && state.currentBabyId && r.name === name
+            ? { ...r, ...updates, babyId: r.babyId }
+            : r
         ),
       })),
 
       removeFoodRecord: (name) => set((state) => ({
-        foodRecords: state.foodRecords.filter(r => r.name !== name),
+        foodRecords: state.foodRecords.filter(r => !state.currentBabyId || r.babyId !== state.currentBabyId || r.name !== name),
       })),
 
       setFeedingMonth: (month) => set({ feedingMonth: month }),
@@ -445,6 +452,10 @@ export const useStore = create<AppState>()(
       name: 'fanxiaobao:active',
       storage: createJSONStorage(() => identityStorage),
       version: PERSIST_VERSION,
+      merge: (persisted, current) => {
+        const state = { ...current, ...persisted as Partial<AppState> };
+        return { ...state, foodRecords: assignLegacyFoodRecords(state.foodRecords, state.babies) };
+      },
       migrate: (persistedState: any, version: number) => {
         persistedState = normalizeStableIds(persistedState || {});
         // v44 包含午餐独立肉菜和普通午餐配汤规则。清掉 v43 及更早

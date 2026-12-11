@@ -8,6 +8,7 @@ interface ButtonProps {
   variant?: 'primary' | 'secondary' | 'outline';
   size?: 'sm' | 'md' | 'lg';
   disabled?: boolean;
+  autoFocus?: boolean;
   className?: ClassValue;
 }
 
@@ -17,6 +18,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   disabled = false,
+  autoFocus,
   className,
 }: ButtonProps) {
   const baseStyles = 'rounded-full font-medium transition-all duration-200 inline-flex items-center justify-center';
@@ -39,6 +41,7 @@ export function Button({
       whileTap={{ scale: disabled ? 1 : 0.95 }}
       onClick={onClick}
       disabled={disabled}
+      autoFocus={autoFocus}
       className={twMerge(
         clsx(baseStyles, variants[variant], sizes[size], disabled && 'opacity-50 cursor-not-allowed', className)
       )}

@@ -40,7 +40,7 @@ export function AddFoodModal({ isOpen, onClose, existingRecord, onSave }: AddFoo
   const [note, setNote] = useState(existingRecord?.note || '');
 
   const isCustom = !!customFood && !FOOD_NAMES_BY_CATEGORY[selectedCategory].includes(customFood);
-  const effectiveFood = customFood || selectedFood;
+  const effectiveFood = (customFood || selectedFood).trim();
   const foodDef = effectiveFood ? findFoodDef(effectiveFood) : null;
   const isTrying = status === 'trying';
 
@@ -79,58 +79,62 @@ export function AddFoodModal({ isOpen, onClose, existingRecord, onSave }: AddFoo
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title={existingRecord ? '更新食材状态' : '添加新食材'}>
       <div className="space-y-5">
-        {/* 步骤1：选择分类 */}
-        <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">食材分类</label>
-          <div className="grid grid-cols-2 gap-2">
-            {(Object.entries(FOOD_CATEGORY_INFO) as [FoodIntroCategory, typeof FOOD_CATEGORY_INFO['grain']][]).map(([key, info]) => (
-              <button
-                key={key}
-                onClick={() => { setSelectedCategory(key); setSelectedFood(''); setCustomFood(''); }}
-                className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-all flex items-center gap-2 ${
-                  selectedCategory === key
-                    ? 'bg-purple-500 text-white shadow'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                <span>{info.emoji}</span>
-                <span>{info.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        {existingRecord ? <p className="font-medium text-gray-800">{existingRecord.name}</p> : (
+          <>
+            {/* 步骤1：选择分类 */}
+            <div>
+              <label className="text-sm font-medium text-gray-700 mb-2 block">食材分类</label>
+              <div className="grid grid-cols-2 gap-2">
+                {(Object.entries(FOOD_CATEGORY_INFO) as [FoodIntroCategory, typeof FOOD_CATEGORY_INFO['grain']][]).map(([key, info]) => (
+                  <button
+                    key={key}
+                    onClick={() => { setSelectedCategory(key); setSelectedFood(''); setCustomFood(''); }}
+                    className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-all flex items-center gap-2 ${
+                      selectedCategory === key
+                        ? 'bg-purple-500 text-white shadow'
+                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
+                  >
+                    <span>{info.emoji}</span>
+                    <span>{info.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {/* 步骤2：选择食材 */}
-        <div>
-          <label className="text-sm font-medium text-gray-700 mb-2 block">选择食材</label>
-          <div className="flex flex-wrap gap-2 mb-3">
-            {FOOD_NAMES_BY_CATEGORY[selectedCategory].map(food => (
-              <button
-                key={food}
-                onClick={() => { setSelectedFood(food); setCustomFood(''); }}
-                className={`px-3 py-1.5 rounded-full text-sm transition-all ${
-                  effectiveFood === food
-                    ? 'bg-purple-500 text-white shadow'
-                    : 'bg-gray-100 text-gray-700 hover:bg-purple-100'
-                }`}
-              >
-                {food}
-              </button>
-            ))}
-          </div>
-          <div className="relative">
-            <input
-              type="text"
-              value={customFood}
-              onChange={(e) => { setCustomFood(e.target.value); setSelectedFood(''); }}
-              placeholder="或其他食材名称..."
-              className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-purple-300 focus:ring-1 focus:ring-purple-300 outline-none"
-            />
-            {isCustom && (
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-purple-500">自定义</span>
-            )}
-          </div>
-        </div>
+            {/* 步骤2：选择食材 */}
+            <div>
+              <label className="text-sm font-medium text-gray-700 mb-2 block">选择食材</label>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {FOOD_NAMES_BY_CATEGORY[selectedCategory].map(food => (
+                  <button
+                    key={food}
+                    onClick={() => { setSelectedFood(food); setCustomFood(''); }}
+                    className={`px-3 py-1.5 rounded-full text-sm transition-all ${
+                      effectiveFood === food
+                        ? 'bg-purple-500 text-white shadow'
+                        : 'bg-gray-100 text-gray-700 hover:bg-purple-100'
+                    }`}
+                  >
+                    {food}
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={customFood}
+                  onChange={(e) => { setCustomFood(e.target.value); setSelectedFood(''); }}
+                  placeholder="或其他食材名称..."
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-purple-300 focus:ring-1 focus:ring-purple-300 outline-none"
+                />
+                {isCustom && (
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-purple-500">自定义</span>
+                )}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* 步骤3：选择状态 */}
         {effectiveFood && (

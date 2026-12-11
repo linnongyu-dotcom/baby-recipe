@@ -146,15 +146,14 @@ export function getCategoryFoodsWithStatus(
   category: FoodIntroCategory,
   records: FoodRecord[],
   babyMonth: number,
-): { food: FoodItemDef; status: FoodRecord['status']; record?: FoodRecord }[] {
-  const recordMap = new Map(records.map(r => [r.name, r]));
+): { name: string; status: FoodRecord['status']; record?: FoodRecord }[] {
+  const recordMap = new Map(records.filter(record => record.category === category).map(record => [record.name, record]));
+  const visibleNames = new Set(getFoodsUpToMonth(babyMonth).filter(food => food.category === category).map(food => food.name));
+  for (const name of recordMap.keys()) visibleNames.add(name);
 
-  const foodsInCategory = getFoodsUpToMonth(babyMonth)
-    .filter(f => f.category === category);
-
-  return foodsInCategory.map(food => ({
-    food,
-    status: recordMap.get(food.name)?.status || 'untried',
-    record: recordMap.get(food.name),
+  return [...visibleNames].map(name => ({
+    name,
+    status: recordMap.get(name)?.status || 'untried',
+    record: recordMap.get(name),
   }));
 }

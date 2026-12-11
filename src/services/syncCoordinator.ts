@@ -5,12 +5,16 @@ import type { SyncableData, UserSpaceDocument } from '@/types/cloudSync';
 import { fetchUserSpace, makeConflict, chooseInitialAction, SyncQueue, writeUserSpace } from './cloudSyncService';
 import { restoreSession, signOut } from './authService';
 import { setActiveUid, storageKeyFor } from './localSpaceService';
+import { assignLegacyFoodRecords } from '@/utils/foodRecordPreferences';
 
 const fields: (keyof SyncableData)[] = ['babies', 'currentBabyId', 'userRecipes', 'customRecipes', 'favoriteIds', 'weeklyPlan', 'settings', 'isSetupComplete', 'babyName', 'foodRecords', 'feedingMonth'];
 export function extractSyncable(state: AppState): SyncableData {
   return Object.fromEntries(fields.map(key => [key, state[key]])) as unknown as SyncableData;
 }
-const apply = (data: SyncableData) => useStore.setState(Object.fromEntries(fields.map(key => [key, data[key]])) as Partial<AppState>);
+const apply = (data: SyncableData) => useStore.setState({
+  ...Object.fromEntries(fields.map(key => [key, data[key]])) as Partial<AppState>,
+  foodRecords: assignLegacyFoodRecords(data.foodRecords ?? [], data.babies ?? []),
+});
 const cached = (uid: string): SyncableData | null => {
   try { return JSON.parse(localStorage.getItem(storageKeyFor(uid)) || 'null')?.state || null; } catch { return null; }
 };

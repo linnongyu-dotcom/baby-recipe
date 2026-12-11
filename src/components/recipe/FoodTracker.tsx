@@ -64,7 +64,7 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
           添加食材
         </button>
       </div>
-      <p className="text-xs text-gray-400 mb-5">记录宝宝尝试过的每一种食材，科学安排添加顺序</p>
+      <p className="text-xs text-gray-500 mb-5">后续排餐优先搭配「已接受」的食材，并跳过标为「不适合」的食材。</p>
 
       <div className="space-y-5">
         {categories.map(({ category, foods }) => {
@@ -79,20 +79,20 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
               </h3>
 
               <div className="space-y-1.5">
-                {foods.map(({ food, status, record }) => {
+                {foods.map(({ name, status, record }) => {
                   const style = STATUS_STYLE[status];
                   const isTrying = status === 'trying' && record?.tryDate;
                   const isAccepted = status === 'accepted' && record?.acceptedDate;
 
                   return (
                     <div
-                      key={food.name}
+                      key={name}
                       className={`flex items-center justify-between px-3 py-2 rounded-xl ${style.bg} transition-all`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="text-base">{style.icon}</span>
                         <span className={`text-sm ${status === 'untried' ? 'text-gray-400' : 'text-gray-800'}`}>
-                          {food.name}
+                          {name}
                         </span>
                         {isTrying && (
                           <span className="text-xs text-blue-400 flex items-center gap-0.5">
@@ -103,7 +103,7 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
                         {isAccepted && (
                           <span className="text-xs text-green-400 flex items-center gap-0.5">
                             <CheckCircle2 className="w-3 h-3" />
-                            已尝试
+                            已接受
                           </span>
                         )}
                         {status === 'unsuitable' && (
@@ -117,6 +117,7 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
                       {status !== 'untried' && record ? (
                         <button
                           onClick={() => handleEdit(record)}
+                          aria-label={`更新${name}的尝试记录`}
                           className="text-gray-400 hover:text-purple-500 transition-colors p-1"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -125,7 +126,7 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
                         <button
                           onClick={() => {
                             const newRecord: FoodRecord = {
-                              name: food.name,
+                              name,
                               category,
                               status: 'trying',
                               tryDate: new Date().toISOString().slice(0, 10),
@@ -148,12 +149,14 @@ export function FoodTracker({ babyMonth, foodRecords, onSaveFood }: FoodTrackerP
         })}
       </div>
 
-      <AddFoodModal
-        isOpen={isModalOpen}
-        onClose={handleClose}
-        existingRecord={editingFood}
-        onSave={handleSave}
-      />
+      {isModalOpen && (
+        <AddFoodModal
+          isOpen
+          onClose={handleClose}
+          existingRecord={editingFood}
+          onSave={handleSave}
+        />
+      )}
     </motion.div>
   );
 }

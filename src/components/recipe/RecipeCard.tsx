@@ -18,8 +18,7 @@ interface RecipeCardProps {
   onReplaceDish: (dishIndex: number) => void;
   onRemoveDish: (dishIndex: number) => void;
   onSwap?: () => void;
-  onAddDish: (recipe: Recipe) => void;
-  onInspiration: (recipe: Recipe) => void;
+  onAddDish: (recipe: Recipe) => Promise<boolean>;
   onViewRecipe?: () => void;
   sampleSettings?: UserSettings;
   readOnly?: boolean;
@@ -37,7 +36,6 @@ export function RecipeCard({
   onRemoveDish,
   onSwap,
   onAddDish,
-  onInspiration,
   onViewRecipe,
   sampleSettings,
   readOnly,
@@ -340,9 +338,10 @@ export function RecipeCard({
         title="添加菜品"
       >
         <AddDishModal
-          onAdd={(recipe) => {
-            onAddDish(recipe);
-            setShowAddDish(false);
+          onAdd={async (recipe) => {
+            const added = await onAddDish(recipe);
+            if (added) setShowAddDish(false);
+            return added;
           }}
           onCancel={() => setShowAddDish(false)}
           usedIds={new Set(mealPlan.dishes.map(d => d.id))}
@@ -358,9 +357,8 @@ export function RecipeCard({
         title="食材找食谱"
       >
         <IngredientInspiration
-          onSelect={(recipe) => {
-            onInspiration(recipe);
-            setShowInspiration(false);
+          onSelect={async (recipe) => {
+            if (await onAddDish(recipe)) setShowInspiration(false);
           }}
           onCancel={() => setShowInspiration(false)}
           sampleSettings={sampleSettings}

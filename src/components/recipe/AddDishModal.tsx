@@ -6,9 +6,10 @@ import { recipes } from '@/data/recipes';
 import { createCustomRecipe } from '@/utils/recipeGenerator';
 import { Button } from '@/components/common/Button';
 import { useStore } from '@/store/useStore';
+import { countAcceptedFoods, getRecipeSettings, getUnsuitableFoodsInRecipe, type RecipeSettings } from '@/utils/foodRecordPreferences';
 
 interface AddDishModalProps {
-  onAdd: (recipe: Recipe) => void;
+  onAdd: (recipe: Recipe) => Promise<boolean>;
   onCancel: () => void;
   usedIds: Set<string>;
   mealType: MealType;
@@ -26,8 +27,8 @@ const CATEGORIES: { type: DishType; icon: string; label: string; color: string }
   { type: 'dessert', icon: '🍮', label: '点心', color: 'bg-pink-50 border-pink-200 text-pink-700 hover:bg-pink-100' },
 ];
 
-function filterAvailable(dishType: DishType, settings: UserSettings, usedIds: Set<string>, customRecipes: Recipe[]): Recipe[] {
-  const { babyAge, allergies, dislikes } = settings;
+function filterAvailable(dishType: DishType, settings: RecipeSettings, usedIds: Set<string>, customRecipes: Recipe[]): Recipe[] {
+  const { babyAge, allergies, dislikes, unsuitableFoods = [] } = settings;
   if (!babyAge) return [];
 
   const allRecipes = [...recipes, ...customRecipes];
@@ -36,6 +37,7 @@ function filterAvailable(dishType: DishType, settings: UserSettings, usedIds: Se
     if (r.dishType !== dishType) return false;
     if (!r.ageGroups.includes(babyAge)) return false;
     if (usedIds.has(r.id)) return false;
+    if (unsuitableFoods.length && getUnsuitableFoodsInRecipe(r, unsuitableFoods).length) return false;
     if (allergies.length > 0 && r.mainIngredients.some(ing =>
       allergies.some(a => ing.includes(a) || a.includes(ing))
     )) return false;
@@ -51,28 +53,20 @@ function filterAvailable(dishType: DishType, settings: UserSettings, usedIds: Se
   });
 }
 
-// 计算食谱与宝宝已接受食材的匹配度
-function scoreByAcceptedFoods(recipe: Recipe, acceptedFoodNames: string[]): number {
-  if (acceptedFoodNames.length === 0) return 0;
-  let score = 0;
-  for (const ing of recipe.mainIngredients) {
-    if (acceptedFoodNames.some(f => ing.includes(f) || f.includes(ing))) {
-      score += 1;
-    }
-  }
-  return score;
-}
-
 function userSnapshot(item: UserRecipe): Recipe {
   const types: Record<string, string> = { 谷薯类:'主食来源', 肉类:'优质蛋白', 鱼虾:'优质蛋白', 蛋类:'优质蛋白', 豆制品:'谷豆搭配', 蔬菜:'蔬菜来源', 水果:'水果来源', 奶制品:'奶类来源' };
   return { id:`snapshot_${item.id}_${Date.now()}`, name:item.name, ingredients:item.ingredients.map(i=>({name:i.name,amount:i.amount||'适量'})), steps:[...item.steps], ageGroups:[...item.ageRanges], tags:item.nutritionTags.map(t=>types[t]||t), category:item.category?DISH_TYPE_LABELS[item.category]:'我的食谱', dishType:item.category||'staple', nutrition:item.nutritionTags.join('、')||'营养信息待补充', mainIngredients:item.ingredients.map(i=>i.name), mealSuitable:item.mealTypes.filter((m):m is MealType=>m!=='snack') };
 }
 
 const NO_CUSTOM_RECIPES: Recipe[] = [];
+const NO_ACCEPTED_FOODS: string[] = [];
 
 export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSettings }: AddDishModalProps) {
-  const { settings: profileSettings, customRecipes: savedCustomRecipes, addCustomRecipe, favoriteIds, toggleFavorite, foodRecords, userRecipes, markUserRecipeUsed } = useStore();
-  const settings = sampleSettings ?? profileSettings;
+  const { settings: profileSettings, currentBabyId, customRecipes: savedCustomRecipes, addCustomRecipe,
+    favoriteIds, toggleFavorite, foodRecords, userRecipes, markUserRecipeUsed } = useStore();
+  const settings: RecipeSettings = useMemo(() => sampleSettings ?? getRecipeSettings({
+    settings: profileSettings, currentBabyId, foodRecords,
+  }), [sampleSettings, profileSettings, currentBabyId, foodRecords]);
   const customRecipes = sampleSettings ? NO_CUSTOM_RECIPES : savedCustomRecipes;
   const [step, setStep] = useState<Step>('category');
   const [selectedType, setSelectedType] = useState<DishType>('meat');
@@ -83,13 +77,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
   const [customIngredients, setCustomIngredients] = useState('');
   const [customSteps, setCustomSteps] = useState('');
 
-  // 已接受的食材名称
-  const acceptedFoodNames = useMemo(() => {
-    if (sampleSettings) return [];
-    return foodRecords
-      .filter(r => r.status === 'accepted')
-      .map(r => r.name);
-  }, [foodRecords, sampleSettings]);
+  const acceptedFoodNames = settings.acceptedFoods ?? NO_ACCEPTED_FOODS;
 
   const availableRecipes = useMemo(
     () => {
@@ -97,7 +85,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
       // 按已接受食材匹配度排序：匹配度高的优先
       if (acceptedFoodNames.length > 0) {
         return [...filtered].sort(
-          (a, b) => scoreByAcceptedFoods(b, acceptedFoodNames) - scoreByAcceptedFoods(a, acceptedFoodNames)
+          (a, b) => countAcceptedFoods(b, acceptedFoodNames) - countAcceptedFoods(a, acceptedFoodNames)
         );
       }
       return filtered;
@@ -107,26 +95,8 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
 
   const favRecipes = useMemo(() => {
     if (listMode !== 'favorites') return [];
-    const allRecipes = [...recipes, ...customRecipes];
-    const { babyAge, allergies, dislikes } = settings;
-    if (!babyAge) return [];
-    return allRecipes.filter(r => {
-      if (r.dishType !== selectedType) return false;
-      if (!r.ageGroups.includes(babyAge)) return false;
-      if (!favoriteIds.includes(r.id)) return false;
-      if (allergies.length > 0 && r.mainIngredients.some(ing =>
-        allergies.some(a => ing.includes(a) || a.includes(ing))
-      )) return false;
-      if (dislikes.length > 0 && (
-        r.ingredients.some(ing =>
-          dislikes.some(d => ing.name.includes(d) || d.includes(ing.name))
-        ) ||
-        r.mainIngredients.some(ing =>
-          dislikes.some(d => ing.includes(d) || d.includes(ing))
-        )
-      )) return false;
-      return true;
-    });
+    return filterAvailable(selectedType, settings, new Set(), customRecipes)
+      .filter(recipe => favoriteIds.includes(recipe.id));
   }, [listMode, selectedType, settings, favoriteIds, customRecipes]);
 
   const displayRecipes = useMemo(() => {
@@ -156,7 +126,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
     onAdd(recipe);
   };
 
-  const handleCustomSave = () => {
+  const handleCustomSave = async () => {
     if (!customName.trim()) {
       alert('请填写菜名');
       return;
@@ -172,13 +142,11 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
       settings.babyAge,
       selectedType
     );
-    if (!sampleSettings) addCustomRecipe(recipe);
-    onAdd(recipe);
+    if (await onAdd(recipe) && !sampleSettings) addCustomRecipe(recipe);
   };
 
-  const handleSelectUserRecipe = (recipe: UserRecipe) => {
-    onAdd(userSnapshot(recipe));
-    if (!sampleSettings) markUserRecipeUsed(recipe.id);
+  const handleSelectUserRecipe = async (recipe: UserRecipe) => {
+    if (await onAdd(userSnapshot(recipe)) && !sampleSettings) markUserRecipeUsed(recipe.id);
   };
 
   return (
@@ -297,7 +265,7 @@ export function AddDishModal({ onAdd, onCancel, usedIds, mealType, sampleSetting
               </p>
             ) : (
               filteredRecipes.slice(0, 30).map((recipe) => {
-                const matchedCount = scoreByAcceptedFoods(recipe, acceptedFoodNames);
+                const matchedCount = countAcceptedFoods(recipe, acceptedFoodNames);
                 return (
                 <div key={recipe.id} className="flex items-center gap-1">
                   <motion.button

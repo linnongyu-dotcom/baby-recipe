@@ -4,6 +4,7 @@ import { Search, Lightbulb, Check } from 'lucide-react';
 import { Recipe, UserSettings, DISH_TYPE_LABELS } from '@/types';
 import { useStore } from '@/store/useStore';
 import { findRecipesByIngredients } from '@/utils/recipeGenerator';
+import { getRecipeSettings } from '@/utils/foodRecordPreferences';
 
 interface IngredientInspirationProps {
   onSelect: (recipe: Recipe) => void;
@@ -16,8 +17,9 @@ export function IngredientInspiration({ onSelect, onCancel, sampleSettings }: In
   const [results, setResults] = useState<Recipe[]>([]);
   const [searched, setSearched] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { settings: profileSettings, customRecipes } = useStore();
-  const settings = sampleSettings ?? profileSettings;
+  const store = useStore();
+  const { customRecipes } = store;
+  const settings = sampleSettings ?? getRecipeSettings(store);
 
   const handleSearch = () => {
     if (!input.trim() || !settings.babyAge) return;
